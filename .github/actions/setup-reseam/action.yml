@@ -1,45 +1,47 @@
-name: Setup Reseam CLI
-description: Download and verify the pinned official Reseam CLI release.
-
-inputs:
-  version:
-    description: Official Reseam CLI release version
-    required: false
-    default: "1.3.1"
+name: Setup latest Reseam CLI
+description: Download and verify the latest official stable Reseam CLI release at workflow runtime.
 
 outputs:
   path:
     description: Absolute path to the verified Reseam CLI binary
     value: ${{ steps.install.outputs.path }}
+  version:
+    description: Installed Reseam CLI version
+    value: ${{ steps.install.outputs.version }}
 
 runs:
   using: composite
   steps:
-    - name: Download and verify Reseam CLI
+    - name: Download and verify latest Reseam CLI
       id: install
       shell: bash
-      env:
-        RESEAM_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
 
-        case "$RESEAM_VERSION" in
-          "1.3.1")
-            expected_sha256="e2e7872d158aa93957207efb28bfd1fa99d276f016d4bface654b6b01e0b1c2d"
-            ;;
-          *)
-            echo "::error::No pinned SHA-256 is configured for Reseam CLI v$RESEAM_VERSION"
-            exit 1
-            ;;
-        esac
+        release_json="$(curl --fail --location --silent --show-error \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2022-11-28" \
+          https://api.github.com/repos/Reseam/reseam/releases/latest)"
+
+        version="$(jq -er '.tag_name | ltrimstr("v")' <<< "$release_json")"
+        asset_url="$(jq -er '.assets[] | select(.name == "reseam-linux-x64") | .browser_download_url' <<< "$release_json")"
+        expected_sha256="$(jq -er '.assets[] | select(.name == "reseam-linux-x64") | .digest | sub("^sha256:"; "")' <<< "$release_json")"
+
+        if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+          echo "::error::Unexpected Reseam release version: $version"
+          exit 1
+        fi
+        if [[ ! "$expected_sha256" =~ ^[a-fA-F0-9]{64}$ ]]; then
+          echo "::error::GitHub release does not provide a valid SHA-256 digest"
+          exit 1
+        fi
 
         install_dir="$RUNNER_TEMP/reseam"
         mkdir -p "$install_dir"
         binary="$install_dir/reseam"
 
-        curl --fail --location --silent --show-error \
-          "https://github.com/Reseam/reseam/releases/download/v$RESEAM_VERSION/reseam-linux-x64" \
-          --output "$binary"
+        echo "Downloading official Reseam CLI v$version"
+        curl --fail --location --silent --show-error "$asset_url" --output "$binary"
 
         actual_sha256="$(sha256sum "$binary" | cut -d ' ' -f 1)"
         if [[ "$actual_sha256" != "$expected_sha256" ]]; then
@@ -51,6 +53,7 @@ runs:
 
         chmod +x "$binary"
         echo "path=$binary" >> "$GITHUB_OUTPUT"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "RESEAM_BIN=$binary" >> "$GITHUB_ENV"
 
         "$binary" --version
