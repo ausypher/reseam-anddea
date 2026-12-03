@@ -1,0 +1,11 @@
+{
+  "_comment": "Edit enable/disable per app. Use exact patch display names or IDs from the bundle inspection output.",
+  "youtube": {
+    "enable": [],
+    "disable": []
+  },
+  "music": {
+    "enable": [],
+    "disable": []
+  }
+}
