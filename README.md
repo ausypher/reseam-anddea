@@ -94,6 +94,49 @@ The available keys and accepted values depend on the selected patch bundle. Use 
 }
 ~~~
 
+## Reseam CLI: `reseam patch`
+
+Reseam's `patch` command applies signed patch bundles to an app and signs the result. See the [official CLI documentation](https://reseam.app/docs/cli/patch/).
+
+```bash
+reseam patch <APK> --bundle <path> --trust <public-key> [options]
+```
+
+The input can be an APK, APKM, XAPK, or APKS archive. Extra split APKs can be supplied with `--split`.
+
+### All command arguments
+
+| Argument | Description |
+| --- | --- |
+| `<APK>` | Input APK, APKM, XAPK, or APKS file. |
+| `--bundle <path>` | Load a signed patch bundle. Required; repeatable. |
+| `--trust <key>` | Trust a bundle signer's public key; repeatable. |
+| `--split <path>` | Add a split APK to the input; repeatable. |
+| `--preset <preset>` | Initial selection: `recommended` (default), `all`, or `none`. |
+| `--enable <patch>` | Enable a patch; repeatable. |
+| `--disable <patch>` | Disable a patch; repeatable. |
+| `--option <patch>.<key>=<value>` | Set a patch option; repeatable. Reseam parses the value using the option's declared type. |
+| `--ignore-versions` | Apply patches even if they are not declared compatible with the app version. |
+| `--output <file>` | Set the output file: `.apk` for a single APK or `.apks` for an archive containing APKs. |
+| `--output-dir <dir>` | Set the output directory. |
+| `--key <pk8>` | APK signing private key; must be used with `--cert`. |
+| `--cert <der>` | APK signing certificate; must be used with `--key`. |
+| `--keystore <file>` | Sign with the first private key in a PKCS#12 keystore. |
+| `--keystore-password <password>` | Keystore password; alternatively use `RESEAM_KEYSTORE_PASSWORD`. |
+| `--abi <abi>` | Keep native libraries for this ABI; repeatable and order-sensitive. |
+| `--mount` | Build for bind-mounting over an installed app on a rooted device; some manifest and native-code patches are omitted. |
+| `--leave-out-failed` | Write output without failed patches and patches that depend on them. |
+| `--trace` | Create a diagnostic build that logs execution of patched code; not for normal distribution. |
+| `--dry-run` | Validate bundles, selection, and options without applying patches or writing output. |
+
+Patch names can be given by display name, patch ID, or full reference `<bundle>/<id>`.
+
+### APK vs APKS in this project
+
+Reseam can output an **APKS** archive containing APK files, for example when working with split packages. This project explicitly sets `--output` to a single **.apk** file instead. The result is a regular APK that can be installed and updated through **Obtainium**, without requiring an APKS installer.
+
+The workflow currently passes `--bundle`, `--trust`, `--preset`, `--keystore`, and `--output` automatically. It builds repeatable `--abi`, `--enable`, `--disable`, and `--option` arguments from `config/patches.json`. The remaining CLI arguments are documented for reference and are not currently exposed as workflow settings.
+
 ## Output
 
 Each successful build produces a signed, single-file **.apk**. Actions artifacts are kept for 14 days; published APKs are available in [GitHub Releases](https://github.com/ausypher/reseam-anddea/releases).
