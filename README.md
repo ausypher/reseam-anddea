@@ -6,10 +6,21 @@ GitHub Actions project for applying the signed Anddea Reseam bundle to Android A
 
 - Downloads the latest stable Reseam CLI and latest signed Anddea bundle.
 - Acquires YouTube and YouTube Music APKs from APKMirror, tests real patch compatibility, and caches valid stock APKs.
-- Builds **arm64-v8a only** (one Android ABI), using the configured signing key.
+- Builds for the ABI list configured separately for YouTube and YouTube Music, using the configured signing key.
 - Uploads each successful build as an Actions artifact and publishes available outputs to the rolling [Latest Anddea builds release](https://github.com/ausypher/reseam-anddea/releases/tag/latest).
 
 Run it from **Actions → Build Anddea YouTube apps → Run workflow**. Choose YouTube, YouTube Music, or both, then select the base preset: `recommended`, `all`, or `none`.
+
+## Choose architectures
+
+Edit the `abis` array for each app in [config/patches.json](config/patches.json). The array is passed to Reseam as repeatable `--abi` flags, in the order listed:
+
+- `["arm64-v8a"]` — 64-bit ARM only (recommended for most modern Android phones).
+- `["arm64-v8a", "armeabi-v7a"]` — prefer 64-bit ARM, fall back to 32-bit ARM if the input contains it.
+- `["armeabi-v7a"]` — 32-bit ARM.
+- `[]` — omit `--abi` and keep all ABIs available in the downloaded APK variant.
+
+Reseam documents `--abi` as repeatable and says the order must match the phone's ABI preference list. The device list can be checked with `adb shell getprop ro.product.cpu.abilist`. Native-code patches can edit `arm64-v8a` and `armeabi-v7a`; native-code patches may fail for other ABIs such as `x86_64`. APKMirror variant acquisition uses the first configured ABI, or its universal/multi-ABI variants when the list is empty.
 
 ## Choose your patches
 
