@@ -269,7 +269,7 @@ jobs:
           version="${bundle_tag#v}"
           if [[ "$version" =~ (^|[.-])(dev|alpha|beta|rc)([.-]|[0-9]|$) ]]; then
             channel=dev
-            prerelease=true
+            prerelease=false
           else
             channel=stable
             prerelease=false
@@ -319,6 +319,6 @@ jobs:
           body_path: release-notes.md
           files: release/*.apks
           fail_on_unmatched_files: true
-          make_latest: ${{ steps.release.outputs.channel == 'stable' && 'true' || 'false' }}
+          make_latest: true
           draft: false
           prerelease: ${{ steps.release.outputs.prerelease }}
