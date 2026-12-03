@@ -106,28 +106,26 @@ The input can be an APK, APKM, XAPK, or APKS archive. Extra split APKs can be su
 
 ### All command arguments
 
-| Argument | Description |
+| **Flag** | **Description** |
 | --- | --- |
-| `<APK>` | Input APK, APKM, XAPK, or APKS file. |
-| `--bundle <path>` | Load a signed patch bundle. Required; repeatable. |
-| `--trust <key>` | Trust a bundle signer's public key; repeatable. |
-| `--split <path>` | Add a split APK to the input; repeatable. |
-| `--preset <preset>` | Initial selection: `recommended` (default), `all`, or `none`. |
-| `--enable <patch>` | Enable a patch; repeatable. |
-| `--disable <patch>` | Disable a patch; repeatable. |
-| `--option <patch>.<key>=<value>` | Set a patch option; repeatable. Reseam parses the value using the option's declared type. |
-| `--ignore-versions` | Apply patches even if they are not declared compatible with the app version. |
-| `--output <file>` | Set the output file: `.apk` for a single APK or `.apks` for an archive containing APKs. |
-| `--output-dir <dir>` | Set the output directory. |
-| `--key <pk8>` | APK signing private key; must be used with `--cert`. |
-| `--cert <der>` | APK signing certificate; must be used with `--key`. |
-| `--keystore <file>` | Sign with the first private key in a PKCS#12 keystore. |
-| `--keystore-password <password>` | Keystore password; alternatively use `RESEAM_KEYSTORE_PASSWORD`. |
-| `--abi <abi>` | Keep native libraries for this ABI; repeatable and order-sensitive. |
-| `--mount` | Build for bind-mounting over an installed app on a rooted device; some manifest and native-code patches are omitted. |
-| `--leave-out-failed` | Write output without failed patches and patches that depend on them. |
-| `--trace` | Create a diagnostic build that logs execution of patched code; not for normal distribution. |
-| `--dry-run` | Validate bundles, selection, and options without applying patches or writing output. |
+| `<APK>` | The APK, APKM, XAPK, or APKS to patch. |
+| `--bundle <path>` | A bundle to load; repeatable, required. |
+| `--trust <key>` | A signer to accept; repeatable. |
+| `--split <path>` | An extra split APK; repeatable. |
+| `--preset <preset>` | `recommended` (default), `all`, or `none`. |
+| `--enable <patch>`, `--disable <patch>` | Add or remove a patch; repeatable. |
+| `--option <patch>.<key>=<value>` | Set an option; repeatable. |
+| `--ignore-versions` | Run patches on app versions they weren't made for. |
+| `--output <file>` | Output file: an APK for a single APK, or an `.apks` file for any input. |
+| `--output-dir <dir>` | Output folder. |
+| `--key <pk8>`, `--cert <der>` | Signing key and certificate, together. |
+| `--keystore <file>` | Sign with the first key in a PKCS#12 keystore. |
+| `--keystore-password <password>` | The keystore's password; also read from `RESEAM_KEYSTORE_PASSWORD`. |
+| `--abi <abi>` | Build for a phone with this ABI, keeping only the native libraries it loads; repeatable, in the phone's order. |
+| `--mount` | Build for mounting over the installed app; leaves out patches that edit the manifest, or native code the app loads from extracted libraries. |
+| `--leave-out-failed` | Write the output without failed patches and the patches that need them. |
+| `--trace` | Test build: log each place a patch changed the app's code when the app runs it. |
+| `--dry-run` | Check the bundles, selection, and options, without patching or writing. |
 
 Patch names can be given by display name, patch ID, or full reference `<bundle>/<id>`.
 
