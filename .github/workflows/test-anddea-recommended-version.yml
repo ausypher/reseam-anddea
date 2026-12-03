@@ -1,0 +1,60 @@
+name: Test Anddea recommended app version
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: App whose Anddea patch metadata should be inspected
+        required: true
+        type: choice
+        options: [youtube, music]
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download latest Anddea patch metadata
+        id: anddea
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="$(curl -fsSL https://api.github.com/repos/anddea/revanced-patches/releases/latest)"
+          tag="$(jq -er '.tag_name' <<< "$release")"
+          asset="$(jq -cer '.assets[] | select(.name == "patches.json")' <<< "$release")"
+          mkdir -p build/anddea
+          index="build/anddea/patches.json"
+          curl -fsSL "$(jq -r '.browser_download_url' <<< "$asset")" -o "$index"
+          digest="$(jq -r '.digest | sub("^sha256:";"")' <<< "$asset")"
+          echo "$digest  $index" | sha256sum -c -
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "index=$index" >> "$GITHUB_OUTPUT"
+      - name: Calculate Reseam-style recommendation from Anddea declarations
+        shell: bash
+        env:
+          APP: ${{ inputs.app }}
+          ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
+          INDEX: ${{ steps.anddea.outputs.index }}
+        run: |
+          set -euo pipefail
+          echo "Anddea bundle: $ANDDEA_TAG"
+          python scripts/recommend_anddea_version.py "$INDEX" "$APP" | tee recommendation.txt
+          {
+            echo "## Anddea recommended version test"
+            echo "- App: $APP"
+            echo "- Anddea release: $ANDDEA_TAG"
+            echo
+            echo '~~~text'
+            cat recommendation.txt
+            echo '~~~'
+            echo
+            echo "This is a metadata-only test. It does not download or patch an APK."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anddea-version-recommendation-${{ inputs.app }}
+          path: recommendation.txt
+          retention-days: 7
