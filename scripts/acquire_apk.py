@@ -331,10 +331,10 @@ def download_github_release(url: str, package: str, version: str, output: Path, 
 
 
 def main() -> int:
-    if len(sys.argv) != 9:
-        print("usage: acquire_apk.py <youtube|music> <reseam> <bundle> <trust-key> <cache-dir> <preset> <keystore> <output>", file=sys.stderr)
+    if len(sys.argv) != 10:
+        print("usage: acquire_apk.py <youtube|music> <reseam> <bundle> <trust-key> <patch-index> <cache-dir> <preset> <keystore> <output>", file=sys.stderr)
         return 2
-    app_id, reseam, bundle, trust_key, cache_dir, preset, keystore, final_output = sys.argv[1:]
+    app_id, reseam, bundle, trust_key, patch_index, cache_dir, preset, keystore, final_output = sys.argv[1:]
     if app_id not in APPS or preset not in {"recommended", "all", "none"}:
         raise SystemExit("Invalid app id or preset")
     app = APPS[app_id]
