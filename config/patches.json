@@ -1,13 +1,18 @@
 {
-  "_comment": "Per-app Reseam settings. 'abis' is the ordered list passed as repeatable --abi flags. Use [] to keep all available ABIs (no --abi flag).",
+  "_comment": "Per-app Reseam settings. 'recommended' remains the base preset; enable/disable are personal overrides and options stores patch.option values.",
   "youtube": {
     "abis": ["arm64-v8a"],
-    "enable": [],
-    "disable": []
+    "enable": ["Translations for YouTube"],
+    "disable": [],
+    "options": {
+      "Custom branding for YouTube.appIcon": "mmt",
+      "Translations for YouTube.selectedTranslations": "ru-rRU"
+    }
   },
   "music": {
     "abis": ["arm64-v8a"],
     "enable": [],
-    "disable": []
+    "disable": [],
+    "options": {}
   }
 }
