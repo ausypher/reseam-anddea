@@ -26,6 +26,17 @@ def main() -> int:
     cache.mkdir(parents=True, exist_ok=True)
     final_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # Per-app patch overrides live in config/patches.json.
+    config_path = ROOT / "config" / "patches.json"
+    config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
+    app_config = config.get(app_id, {})
+    enable = app_config.get("enable", [])
+    disable = app_config.get("disable", [])
+    if not isinstance(enable, list) or not all(isinstance(x, str) and x.strip() for x in enable):
+        raise SystemExit(f"Invalid 'enable' list for {app_id} in {config_path}")
+    if not isinstance(disable, list) or not all(isinstance(x, str) and x.strip() for x in disable):
+        raise SystemExit(f"Invalid 'disable' list for {app_id} in {config_path}")
+
     meta = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "metadata", app["url"]])
     if meta.returncode:
         print(meta.stderr, file=sys.stderr)
@@ -39,7 +50,6 @@ def main() -> int:
     for version in versions:
         safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
         candidates = [cache / f"{package}-{safe}-{arch}.apkm", cache / f"{package}-{safe}-{arch}.apk"]
-        # Reject partial downloads and HTML challenge pages in the stock APK cache.
         existing = []
         for candidate in candidates:
             if not candidate.is_file() or candidate.stat().st_size < 4:
@@ -48,7 +58,7 @@ def main() -> int:
                 with zipfile.ZipFile(candidate) as archive:
                     names = archive.namelist()
                     if archive.testzip() is None and (
-                        'AndroidManifest.xml' in names or any(name.endswith('.apk') for name in names)
+                        "AndroidManifest.xml" in names or any(name.endswith(".apk") for name in names)
                     ):
                         existing.append(candidate)
             except (zipfile.BadZipFile, OSError):
@@ -84,18 +94,22 @@ def main() -> int:
             trial = final_path.with_name(f".{final_path.stem}-{safe}.apks")
             trial.unlink(missing_ok=True)
             cmd = [reseam, "patch", str(apk), "--bundle", bundle, "--trust", trust_key,
-                   "--preset", preset, "--keystore", keystore, "--output", str(trial)]
+                   "--preset", preset, "--abi", arch, "--keystore", keystore, "--output", str(trial)]
+            for patch in enable:
+                cmd.extend(["--enable", patch])
+            for patch in disable:
+                cmd.extend(["--disable", patch])
             patched = run(cmd)
             if patched.returncode == 0 and trial.is_file() and trial.stat().st_size:
                 trial.replace(final_path)
                 print(f"SELECTED_APK={apk}")
                 print(f"SELECTED_VERSION={version}")
                 print(f"SELECTED_PACKAGE={package}")
+                print(f"SELECTED_ABI={arch}")
                 print(f"PATCHED_OUTPUT={final_path}")
                 return 0
             trial.unlink(missing_ok=True)
             print(f"Reseam build failed for {version}; trying older APK. {patched.stderr[-1800:]}", file=sys.stderr)
-            # Preserve the valid stock APK even when patching fails; a later run can reuse it.
     raise SystemExit(f"No APKMirror version could be patched for {package}")
 
 if __name__ == "__main__":
