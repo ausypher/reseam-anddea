@@ -189,3 +189,7 @@ Keep the same signing key between builds to allow installing updates over an exi
 - [Reseam](https://github.com/Reseam/reseam) — patching CLI.
 - [Anddea](https://github.com/anddea/revanced-patches) — patch collection.
 - [Vantage](https://github.com/pmaxhogan/vantage) — thanks for the APK acquisition approach.
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE).
