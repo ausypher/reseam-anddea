@@ -69,6 +69,10 @@ jobs:
 
       - name: Install Android build tools for stock APK verification
         uses: android-actions/setup-android@v3
+        with:
+          # The legacy "tools" SDK package no longer exists in Google's repository.
+          # Install platform-tools here; build-tools are installed explicitly below.
+          packages: platform-tools
       - name: Install apksigner
         shell: bash
         run: |
