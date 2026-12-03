@@ -99,6 +99,25 @@ def cache_upload(source: Path, package: str, version: str, arch: str) -> None:
     checksum.unlink(missing_ok=True)
 
 
+def uptodown_versions(url: str) -> list[str]:
+    """Read version labels from the same Uptodown versions page used by morphe-bldr."""
+    try:
+        from bs4 import BeautifulSoup
+        from curl_cffi import requests
+        response = requests.get(url.rstrip("/") + "/versions", impersonate="chrome", timeout=40)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        found = []
+        for node in soup.select(".version"):
+            value = node.get_text(strip=True)
+            if value and value not in found:
+                found.append(value)
+        return found
+    except Exception as exc:
+        print(f"Uptodown version discovery failed: {exc}", file=sys.stderr)
+        return []
+
+
 def download_apkmirror(url: str, version: str, output: Path, arch: str) -> Path | None:
     result = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "download",
                   url, version, str(output), arch, "nodpi"])
@@ -124,7 +143,7 @@ def download_uptodown(url: str, version: str, output: Path, arch: str) -> Path |
         detail = soup.select_one("#detail-app-name[data-code]")
         data_code = detail.get("data-code") if detail else None
         if not data_code:
-            match = re.search(r"""data-code=["'](\\d+)["']""", page.text)
+            match = re.search(r"""data-code=["'](\d+)["']""", page.text)
             data_code = match.group(1) if match else None
         if not data_code:
             raise RuntimeError("Uptodown data-code not found")
@@ -301,7 +320,10 @@ def main() -> int:
     if meta.returncode:
         print(meta.stderr, file=sys.stderr)
         raise SystemExit("Could not read APKMirror version list")
-    versions = json.loads(meta.stdout).get("versions", [])
+    versions = json.loads(meta.stdout).get("versions", []) if meta.returncode == 0 else []
+    if not versions and not pinned_version:
+        print(f"APKMirror version discovery failed: {meta.stderr[-1000:]}", file=sys.stderr)
+        versions = uptodown_versions(app["uptodown"])
     if pinned_version:
         # APKMirror's uploads index can omit older releases even though its
         # release search/download endpoint can still resolve them. Treat the
@@ -309,7 +331,7 @@ def main() -> int:
         # resolve it directly; never fall back to an unsupported version.
         versions = [str(pinned_version).strip()]
     if not versions:
-        raise SystemExit(f"APKMirror returned no stable versions for {package}")
+        raise SystemExit(f"No versions could be discovered from APKMirror or Uptodown for {package}")
 
     # APKMirror returns newest-first. A real patch attempt is the compatibility
     # check: Reseam --dry-run does not inspect patch targets.
