@@ -6,7 +6,7 @@ GitHub Actions project for applying the signed Anddea Reseam bundle to Android A
 
 - Downloads the latest stable Reseam CLI and latest signed Anddea bundle.
 - Acquires YouTube and YouTube Music APKs from APKMirror, tests real patch compatibility, and caches valid stock APKs.
-- Builds for the ABI list configured separately for YouTube and YouTube Music, using the configured signing key.
+- Builds for the ABI list configured separately for YouTube and YouTube Music, using the configured signing key. YouTube uses the exact `version` pinned in `config/patches.json`; it will fail instead of silently choosing another version.
 - Uploads each successful build as an Actions artifact and publishes available outputs to the rolling [Latest Anddea builds release](https://github.com/ausypher/reseam-anddea/releases/tag/latest).
 
 Run it from **Actions → Build Anddea YouTube apps → Run workflow**. Choose YouTube, YouTube Music, or both, then select the base preset: `recommended`, `all`, or `none`.
@@ -26,8 +26,10 @@ Reseam documents `--abi` as repeatable and says the order must match the phone's
 
 Edit [config/patches.json](config/patches.json). You can set separate lists for YouTube and YouTube Music:
 
+- `version`: optional exact APK version to build. If set, the workflow will not fall back to any other version.
 - `enable`: patches to add to the selected preset.
 - `disable`: patches to remove from the selected preset.
+- `options`: Reseam options keyed by the full `<bundle>/<patch-id>.<option-key>` reference, e.g. `rvx-patches/app.morphe.patches.youtube.layout.translations.translationsPatch.selectedTranslations`.
 
 Use the exact patch display name, ID, or full reference shown by the **Inspect Anddea Reseam bundle** workflow. Example:
 
