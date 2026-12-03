@@ -181,7 +181,7 @@ jobs:
         run: |
           set -euo pipefail
           export RESEAM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
-          output="dist/${APP_ID}-anddea.apks"
+          output="dist/${APP_ID}-anddea.apk"
           python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
           test -s "$output"
           version="$(sed -n 's/^SELECTED_VERSION=//p' build-apk-selection.txt | tail -1)"
@@ -195,7 +195,7 @@ jobs:
             music) app_name=youtube-music ;;
             *) echo "::error::Unknown app id: $APP_ID"; exit 1 ;;
           esac
-          filename="${app_name}-v${safe_version}-${safe_abis}-anddea-${safe_anddea_version}.apks"
+          filename="${app_name}-v${safe_version}-${safe_abis}-anddea-${safe_anddea_version}.apk"
           mv "$output" "dist/$filename"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
@@ -237,9 +237,9 @@ jobs:
       - name: Upload patched app and metadata
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.app }}-anddea-apks
+          name: ${{ matrix.app }}-anddea-apk
           path: |
-            dist/*.apks
+            dist/*.apk
             dist/*-metadata.json
           if-no-files-found: error
           retention-days: 14
@@ -260,7 +260,7 @@ jobs:
 
       - name: Prepare channel-aware release details
         id: release
-        if: hashFiles('release/*.apks') != ''
+        if: hashFiles('release/*.apk') != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -313,7 +313,7 @@ jobs:
             cli_version="$(jq -r '.cli_version' "${metadata[0]}")"
             echo "CLI: ${cli_version}"
             echo
-            echo "Output files are Reseam .apks archives."
+            echo "Output files are signed single-file Reseam APKs."
             echo "Build configuration: [config/patches.json](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/config/patches.json)"
           } > release-notes.md
 
@@ -332,7 +332,7 @@ jobs:
           tag_name: ${{ steps.release.outputs.tag }}
           name: ${{ steps.release.outputs.name }}
           body_path: release-notes.md
-          files: release/*.apks
+          files: release/*.apk
           fail_on_unmatched_files: true
           make_latest: true
           draft: false
