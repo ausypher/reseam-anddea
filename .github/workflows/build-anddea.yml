@@ -183,11 +183,30 @@ jobs:
             echo "- Output: dist/${APP_ID}-anddea.apks"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload patched app
+      - name: Write release metadata
+        shell: bash
+        env:
+          APP_ID: ${{ matrix.app }}
+          VERSION: ${{ steps.build.outputs.version }}
+          ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg app "$APP_ID" \
+            --arg version "$VERSION" \
+            --arg bundle_tag "$ANDDEA_TAG" \
+            --arg abis "$(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)" \
+            --arg cli_version "$("$RESEAM_BIN" --version)" \
+            '{app:$app, version:$version, bundle_tag:$bundle_tag, abis:$abis, cli_version:$cli_version}' \
+            > "dist/${APP_ID}-metadata.json"
+
+      - name: Upload patched app and metadata
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.app }}-anddea-apks
-          path: dist/*.apks
+          path: |
+            dist/*.apks
+            dist/*-metadata.json
           if-no-files-found: error
           retention-days: 14
       - name: Remove signing material
@@ -204,19 +223,96 @@ jobs:
         with:
           path: release
           merge-multiple: true
-      - name: Publish rolling GitHub Release
+
+      - name: Prepare channel-aware release details
+        id: release
         if: hashFiles('release/*.apks') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          metadata=(release/*-metadata.json)
+          if (( ${#metadata[@]} == 0 )); then
+            echo "::error::No build metadata found; refusing to publish an unlabelled release."
+            exit 1
+          fi
+
+          bundle_tag="$(jq -r '.bundle_tag' "${metadata[0]}")"
+          for file in "${metadata[@]}"; do
+            current="$(jq -r '.bundle_tag' "$file")"
+            if [[ "$current" != "$bundle_tag" ]]; then
+              echo "::error::Build artifacts contain different Anddea patch versions."
+              exit 1
+            fi
+          done
+
+          version="${bundle_tag#v}"
+          if [[ "$version" =~ (^|[.-])(dev|alpha|beta|rc)([.-]|[0-9]|$) ]]; then
+            channel=dev
+            prerelease=true
+          else
+            channel=stable
+            prerelease=false
+          fi
+
+          timestamp="$(date -u +%Y-%m-%d-%H%M%S)"
+          echo "tag=${channel}-${timestamp}" >> "$GITHUB_OUTPUT"
+          echo "name=${version} (${channel})" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "Anddea patches: [${bundle_tag}](https://github.com/anddea/revanced-patches/releases/tag/${bundle_tag})"
+            echo
+            for app in youtube music; do
+              file="release/${app}-metadata.json"
+              if [[ -f "$file" ]]; then
+                app_version="$(jq -r '.version' "$file")"
+                app_abis="$(jq -r '.abis // "configured"' "$file")"
+                if [[ "$app" == youtube ]]; then label="YouTube"; else label="YouTube Music"; fi
+                echo "${label}: ${app_version}"
+                echo "ABI(s): ${app_abis}"
+                echo
+              fi
+            done
+            cli_version="$(jq -r '.cli_version' "${metadata[0]}")"
+            echo "CLI: ${cli_version}"
+            echo
+            echo "Output files are Reseam .apks archives."
+            echo "Build configuration: [config/patches.json](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/config/patches.json)"
+          } > release-notes.md
+
+          {
+            echo "## Release details"
+            echo "- Channel: ${channel}"
+            echo "- Anddea patches: ${bundle_tag}"
+            echo "- Release tag: ${channel}-${timestamp}"
+            echo "- Prerelease: ${prerelease}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish versioned GitHub Release
+        if: steps.release.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: ${{ steps.release.outputs.name }}
+          body_path: release-notes.md
+          files: release/*.apks
+          fail_on_unmatched_files: true
+          make_latest: ${{ steps.release.outputs.channel == 'stable' && 'true' || 'false' }}
+          draft: false
+          prerelease: ${{ steps.release.outputs.prerelease }}
+
+      - name: Update rolling latest compatibility release
+        if: steps.release.outputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Latest Anddea builds
-          body: |
-            Automatically updated by GitHub Actions.
-            Includes the successful patched app builds from the latest run.
-            Architecture selection follows config/patches.json (Reseam --abi).
+          name: Latest Anddea builds (${{ steps.release.outputs.channel }})
+          body_path: release-notes.md
           files: release/*.apks
           overwrite_files: true
           fail_on_unmatched_files: true
-          make_latest: true
+          make_latest: false
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.release.outputs.prerelease }}
