@@ -185,7 +185,15 @@ jobs:
           python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
           test -s "$output"
           version="$(sed -n 's/^SELECTED_VERSION=//p' build-apk-selection.txt | tail -1)"
+          abis="$(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)"
+          anddea_version="${ANDDEA_TAG#v}"
+          safe_version="$(printf '%s' "$version" | sed 's/[^A-Za-z0-9._+-]/-/g')"
+          safe_anddea_version="$(printf '%s' "$anddea_version" | sed 's/[^A-Za-z0-9._+-]/-/g')"
+          safe_abis="$(printf '%s' "$abis" | sed 's/,/+/g; s/[^A-Za-z0-9._+-]/-/g; s/ /-/g')"
+          filename="${APP_ID}-v${safe_version}-${safe_abis}-anddea-${safe_anddea_version}.apks"
+          mv "$output" "dist/$filename"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
 
       - name: Write build summary
         shell: bash
@@ -193,6 +201,7 @@ jobs:
           APP_ID: ${{ matrix.app }}
           VERSION: ${{ steps.build.outputs.version }}
           ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
+          OUTPUT_NAME: ${{ steps.build.outputs.filename }}
         run: |
           {
             echo "## ${APP_ID} build"
@@ -200,7 +209,7 @@ jobs:
             echo "- Anddea bundle: ${ANDDEA_TAG}"
             echo "- ABI(s): $(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)"
             echo "- Reseam CLI: $("$RESEAM_BIN" --version)"
-            echo "- Output: dist/${APP_ID}-anddea.apks"
+            echo "- Output: dist/${OUTPUT_NAME}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write release metadata
@@ -217,7 +226,7 @@ jobs:
             --arg bundle_tag "$ANDDEA_TAG" \
             --arg abis "$(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)" \
             --arg cli_version "$("$RESEAM_BIN" --version)" \
-            '{app:$app, version:$version, bundle_tag:$bundle_tag, abis:$abis, cli_version:$cli_version}' \
+            '{app:$app, version:$version, filename:$filename, bundle_tag:$bundle_tag, abis:$abis, cli_version:$cli_version}' \
             > "dist/${APP_ID}-metadata.json"
 
       - name: Upload patched app and metadata
@@ -292,6 +301,7 @@ jobs:
                 if [[ "$app" == youtube ]]; then label="YouTube"; else label="YouTube Music"; fi
                 echo "${label}: ${app_version}"
                 echo "ABI(s): ${app_abis}"
+                echo "File: $(jq -r '.filename' "$file")"
                 echo
               fi
             done
