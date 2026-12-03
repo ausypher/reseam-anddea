@@ -60,6 +60,18 @@ def add_compatibility(node, target, counts, any_version):
         for item in node:
             add_compatibility(item, target, counts, any_version)
 
+def ranked_versions(data, target):
+    """Return explicit Anddea-supported versions ranked by patch coverage.
+
+    Universal declarations (empty/missing version lists) are deliberately
+    excluded. Each patch contributes at most once to each version.
+    """
+    counts = Counter()
+    ignored_universal = [0]
+    add_compatibility(data, target, counts, ignored_universal)
+    return sorted(counts.items(), key=lambda item: (item[1], version_key(item[0])), reverse=True)
+
+
 def main():
     if len(sys.argv) != 3 or sys.argv[2] not in PACKAGES:
         raise SystemExit("usage: recommend_anddea_version.py <patches.json> <youtube|music>")
