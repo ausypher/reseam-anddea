@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APPS = {
     "youtube": {"package": "com.google.android.youtube", "url": "https://www.apkmirror.com/apk/google-inc/youtube", "uptodown": "https://youtube.en.uptodown.com/android", "github": "https://github.com/dj-tanjid/AppRepo/releases/tag/com.google.android.youtube"},
-    "music": {"package": "com.google.android.apps.youtube.music", "url": "https://www.apkmirror.com/apk/google-inc/youtube-music", "uptodown": "https://youtube-music.en.uptodown.com/android", "github": "https://github.com/dj-tanjid/AppRepo/releases/tag/com.google.android.apps.youtube.music"},
+    "music": {"package": "com.google.android.apps.youtube.music", "url": "https://www.apkmirror.com/apk/google-inc/youtube-music", "uptodown": "https://youtube-music.en.uptodown.com/android"},
 }
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -197,7 +197,7 @@ def download_uptodown(url: str, version: str, output: Path, arch: str) -> Path |
 def download_github_release(url: str, package: str, version: str, output: Path, arch: str) -> Path | None:
     """Exact version/ABI GitHub Releases fallback used by morphe-bldr."""
     try:
-        match = re.search(r"github\\.com/([^/]+)/([^/]+)/releases/tags?/([^/?#]+)", url, re.I)
+        match = re.search(r"github\.com/([^/]+)/([^/]+)/releases/tags?/([^/?#]+)", url, re.I)
         if not match:
             raise RuntimeError("GitHub source URL is not a release-tag URL")
         owner, repo, tag = match.groups()
@@ -340,8 +340,11 @@ def main() -> int:
             source_attempts = [
                 ("APKMirror", lambda: download_apkmirror(app["url"], str(version), output, download_arch)),
                 ("Uptodown", lambda: download_uptodown(app["uptodown"], str(version), output, download_arch)),
-                ("GitHub Releases", lambda: download_github_release(app["github"], package, str(version), output, download_arch)),
             ]
+            if app.get("github"):
+                source_attempts.append(("GitHub Releases", lambda: download_github_release(
+                    app["github"], package, str(version), output, download_arch
+                )))
             for source_name, fetch in source_attempts:
                 print(f"Trying {source_name} for {package} {version} ({download_arch})", file=sys.stderr)
                 downloaded_path = fetch()
