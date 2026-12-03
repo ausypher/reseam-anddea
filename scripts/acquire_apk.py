@@ -32,6 +32,7 @@ def main() -> int:
     enable = app_config.get("enable", [])
     disable = app_config.get("disable", [])
     options = app_config.get("options", {})
+    pinned_version = app_config.get("version")
     # Reseam's official --abi flag is repeatable; order matters and follows
     # the target device's ABI preference order. An empty list means no filtering.
     abis = app_config.get("abis", ["arm64-v8a"])
@@ -54,7 +55,7 @@ def main() -> int:
     if not isinstance(disable, list) or not all(isinstance(x, str) and x.strip() for x in disable):
         raise SystemExit(f"Invalid 'disable' list for {app_id} in {config_path}")
     if not isinstance(options, dict) or not all(
-        isinstance(key, str) and key.strip() and isinstance(value, str)
+        isinstance(key, str) and "/" in key and "." in key and "=" not in key and isinstance(value, str)
         for key, value in options.items()
     ):
         raise SystemExit(f"Invalid 'options' object for {app_id} in {config_path}; use patch.option: value strings")
@@ -64,6 +65,14 @@ def main() -> int:
         print(meta.stderr, file=sys.stderr)
         raise SystemExit("Could not read APKMirror version list")
     versions = json.loads(meta.stdout).get("versions", [])
+    if pinned_version:
+        # A configured version is authoritative: never silently fall back to a
+        # newer or older APK if the requested Anddea target is unavailable.
+        versions = [v for v in versions if str(v).strip() == str(pinned_version).strip()]
+        if not versions:
+            raise SystemExit(
+                f"Configured Anddea target version {pinned_version} is not available on APKMirror for {package}"
+            )
     if not versions:
         raise SystemExit(f"APKMirror returned no stable versions for {package}")
 
