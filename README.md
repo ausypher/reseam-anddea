@@ -2,39 +2,48 @@
 
 GitHub Actions project for applying the signed Anddea Reseam bundle to Android APKs.
 
-## Current foundation
+## Build
 
-- Every workflow run downloads the **latest stable Reseam CLI** from the official [Reseam/reseam](https://github.com/Reseam/reseam) GitHub Releases API.
-- The CLI binary is checked against the SHA-256 digest published by GitHub.
-- Java 17 is installed automatically.
-- The project uses the ready-made signed bundle from [anddea/revanced-patches](https://github.com/anddea/revanced-patches); it does not use Morphe CLI or convert legacy patch formats.
-- The Anddea bundle and `patches.json` index are downloaded from the same Anddea release. Both assets are checked against GitHub's published SHA-256 digests.
-- The signer's public key is read from Anddea's `patches.json` and compared with `manifest.pubkey` inside the downloaded bundle before Reseam is allowed to list its patches.
+- Downloads the latest stable Reseam CLI and latest signed Anddea bundle.
+- Acquires YouTube and YouTube Music APKs from APKMirror, tests real patch compatibility, and caches valid stock APKs.
+- Builds **arm64-v8a only** (one Android ABI), using the configured signing key.
+- Uploads each successful build as an Actions artifact and publishes available outputs to the rolling [Latest Anddea builds release](https://github.com/ausypher/reseam-anddea/releases/tag/latest).
 
-## Applications
+Run it from **Actions → Build Anddea YouTube apps → Run workflow**. Choose YouTube, YouTube Music, or both, then select the base preset: `recommended`, `all`, or `none`.
 
-The target apps are:
-- YouTube
-- YouTube Music
+## Choose your patches
 
-Separate APK acquisition and patch configurations for both apps will be added after the Anddea bundle is connected and inspected.
+Edit [config/patches.json](config/patches.json). You can set separate lists for YouTube and YouTube Music:
 
-## Inspect Anddea patches
+- `enable`: patches to add to the selected preset.
+- `disable`: patches to remove from the selected preset.
 
-Open **Actions → Inspect Anddea Reseam bundle → Run workflow**.
+Use the exact patch display name, ID, or full reference shown by the **Inspect Anddea Reseam bundle** workflow. Example:
 
-- Leave the release input empty to use the latest Anddea release.
-- Optionally enter a release tag to inspect a specific release.
+```json
+{
+  "youtube": {
+    "enable": ["Hide player flyout"],
+    "disable": ["Shorts"]
+  },
+  "music": {
+    "enable": [],
+    "disable": []
+  }
+}
+```
 
-The workflow downloads the bundle and index, verifies their digests and signer identity, then runs `reseam bundle list`.
+The example names are illustrative; verify exact names/IDs in the current bundle inspection output before using them. Changes to this file take effect on the next build.
 
-## APK acquisition
+## Important
 
-Reseam Manager on Android can acquire the source app itself and patch it on-device. The CLI does not discover or download an app APK by itself: a GitHub Actions workflow must provide an APK/APKM/XAPK/APKS input. That downloader will be added separately, using a reliable app source and cache.
+- The output is an `.apks` archive. This can contain the base APK plus required split APKs; it is not two processor architectures. The build is restricted to `arm64-v8a`.
+- Keep the same PKCS#12 signing key for future updates, otherwise Android may refuse to install an update over the existing patched app.
+- GitHub Actions artifacts expire after 14 days; the rolling Release is the persistent download location.
 
 ## Official sources
 
 - [Reseam CLI](https://github.com/Reseam/reseam)
-- [Reseam CLI documentation](https://reseam.app/docs/cli/)
+- [Reseam CLI patch documentation](https://reseam.app/docs/cli/patch/)
 - [Reseam Manager](https://reseam.app/download/)
 - [Anddea patches](https://github.com/anddea/revanced-patches)
