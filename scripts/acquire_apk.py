@@ -80,7 +80,7 @@ def cache_download(package: str, version: str, arch: str, cache_dir: Path) -> Pa
         return None
     stem = cache_asset_stem(package, version, arch)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    for ext in ("apkm", "apk"):
+    for ext in ("apk",):
         asset = f"{stem}.{ext}"
         checksum = f"{asset}.sha256"
         env = os.environ.copy()
@@ -439,6 +439,9 @@ def main() -> int:
                 print(f"Trying {source_name} for {package} {version} ({download_arch})", file=sys.stderr)
                 downloaded_path = fetch()
                 if downloaded_path and downloaded_path.is_file() and downloaded_path.stat().st_size >= 4:
+                    if downloaded_path.suffix.lower() != ".apk":
+                        print(f"Skipping split package from {source_name}: {downloaded_path.name}", file=sys.stderr)
+                        continue
                     try:
                         with zipfile.ZipFile(downloaded_path) as archive:
                             names = archive.namelist()
@@ -476,7 +479,14 @@ def main() -> int:
             for option, value in options.items():
                 cmd.extend(["--option", f"{option}={value}"])
             patched = run(cmd)
+            valid_apk = False
             if patched.returncode == 0 and trial.is_file() and trial.stat().st_size:
+                try:
+                    with zipfile.ZipFile(trial) as archive:
+                        valid_apk = archive.testzip() is None and "AndroidManifest.xml" in archive.namelist()
+                except (zipfile.BadZipFile, OSError):
+                    valid_apk = False
+            if valid_apk:
                 trial.replace(final_path)
                 if apk.parent == cache and apk.name.startswith("stock__"):
                     pass
