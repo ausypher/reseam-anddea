@@ -3,63 +3,63 @@
 <p align="center"><img src="assets/reseam-anddea-banner.svg" alt="Reseam Anddea" width="100%"></p>
 
 <p align="center">
-<a href="https://github.com/ausypher/reseam-anddea/actions"><img src="https://img.shields.io/github/actions/workflow/status/ausypher/reseam-anddea/build-anddea.yml?branch=main&label=build&logo=githubactions" alt="Build status"></a>
-<a href="https://github.com/ausypher/reseam-anddea/releases"><img src="https://img.shields.io/github/v/release/ausypher/reseam-anddea?display_name=tag&label=latest%20release" alt="Latest release"></a>
-<a href="https://img.shields.io/badge/patches-Anddea-blueviolet" alt="Anddea patches"></a>
-<a href="https://img.shields.io/badge/engine-Reseam-3978c6" alt="Reseam CLI"></a>
+<a href="https://github.com/ausypher/reseam-anddea/actions"><img src="https://img.shields.io/github/actions/workflow/status/ausypher/reseam-anddea/build-anddea.yml?branch=main&label=сборка&logo=githubactions" alt="Статус сборки"></a>
+<a href="https://github.com/ausypher/reseam-anddea/releases"><img src="https://img.shields.io/github/v/release/ausypher/reseam-anddea?display_name=tag&label=последний%20релиз" alt="Последний релиз"></a>
+<a href="https://img.shields.io/badge/патчи-Anddea-blueviolet" alt="Патчи Anddea"></a>
+<a href="https://img.shields.io/badge/движок-Reseam-3978c6" alt="Reseam CLI"></a>
 </p>
 
-<p align="center"><a href="README.md">🇬🇧 English</a> · <a href="README_RU.md">🇷🇺 Русский</a></p>
+<p align="center"><a href="README.md">🇷🇺 Русский</a> · <a href="README_EN.md">🇬🇧 English</a></p>
 
-Build **YouTube** and **YouTube Music** with [Reseam CLI](https://github.com/Reseam/reseam) and [Anddea patches](https://github.com/anddea/revanced-patches). GitHub Actions downloads the source APK, applies patches, signs the result, and publishes it.
+Сборка **YouTube** и **YouTube Music** с помощью [Reseam CLI](https://github.com/Reseam/reseam) и [патчей Anddea](https://github.com/anddea/revanced-patches). GitHub Actions скачивает исходный APK, применяет патчи, подписывает и публикует результат.
 
-## Build
+## Сборка
 
-1. Open **Actions** → **Build Anddea YouTube apps** → **Run workflow**.
-2. Select the app: **both**, **youtube**, or **music**.
-3. Select a preset: **recommended**, **all**, or **none**.
-4. Start the workflow and download the APK from its artifacts or release.
+1. Открой **Actions** → **Build Anddea YouTube apps** → **Run workflow**.
+2. Выбери приложение: **both**, **youtube** или **music**.
+3. Выбери пресет: **recommended**, **all** или **none**.
+4. Запусти workflow и скачай APK из артефактов или релиза.
 
-## Patch configuration
+## Настройка патчей
 
-Edit [config/patches.json](config/patches.json). The `youtube` and `music` sections are configured independently.
+Измени [config/patches.json](config/patches.json). Настройки в разделах `youtube` и `music` задаются независимо.
 
-| Field | Purpose |
+| Поле | Назначение |
 | --- | --- |
-| `version` | Pins the source APK version. If omitted, the builder searches for a compatible version. |
-| `abis` | Target CPU architectures. Passed to Reseam as ordered, repeatable `--abi` arguments. |
-| `enable` | Adds patches on top of the selected preset. |
-| `disable` | Excludes patches from the selected preset. |
-| `options` | Sets values for options exposed by individual patches. |
+| `version` | Фиксирует версию исходного APK. Если поле не указано, сборщик ищет совместимую версию. |
+| `abis` | Целевые архитектуры процессора. Передаются Reseam как аргументы `--abi` в указанном порядке. |
+| `enable` | Добавляет патчи к выбранному пресету. |
+| `disable` | Исключает патчи из выбранного пресета. |
+| `options` | Задаёт значения параметров, которые предусмотрены отдельными патчами. |
 
-### Preset
+### Пресет
 
-The preset is selected when starting the workflow; it is not a field in `patches.json`.
+Пресет выбирается при запуске workflow, это не поле файла `patches.json`.
 
-- `recommended` — Reseam's recommended patch set.
-- `all` — all available patches.
-- `none` — start with no patches.
+- `recommended` — рекомендуемый набор патчей Reseam.
+- `all` — все доступные патчи.
+- `none` — начать без патчей.
 
-The `enable` and `disable` lists then add or remove individual patches.
+После этого списки `enable` и `disable` позволяют добавить или убрать отдельные патчи.
 
-### ABI values
+### Значения ABI
 
-Supported values:
+Поддерживаются:
 
-- `arm64-v8a` — 64-bit ARM.
-- `armeabi-v7a` — 32-bit ARM.
+- `arm64-v8a` — 64-битный ARM.
+- `armeabi-v7a` — 32-битный ARM.
 - `armeabi` — ARM.
-- `x86_64` — 64-bit x86.
-- `x86` — 32-bit x86.
-- `[]` — no ABI filter.
+- `x86_64` — 64-битный x86.
+- `x86` — 32-битный x86.
+- `[]` — без фильтра по архитектуре.
 
-Order matters. For example, `["arm64-v8a", "armeabi-v7a"]` prefers 64-bit ARM. APK acquisition uses the first ABI to select a download variant; Reseam receives the full list.
+Порядок важен. Например, `["arm64-v8a", "armeabi-v7a"]` задаёт приоритет 64-битному ARM. При загрузке APK используется первая архитектура, а Reseam получает весь список.
 
-### Patch options
+### Параметры патчей
 
-Each patch defines its own options. The JSON key must be the full option reference, and the value must be a **string**. Reseam receives each entry as `--option "REFERENCE=VALUE"`.
+Каждый патч сам определяет доступные параметры. В качестве ключа JSON указывается полная ссылка на параметр, а значение должно быть **строкой**. Reseam получает каждую запись в формате `--option "REFERENCE=VALUE"`.
 
-Example:
+Пример:
 
 ~~~json
 {
@@ -70,9 +70,9 @@ Example:
 }
 ~~~
 
-The available keys and accepted values depend on the selected patch bundle. Use the **Inspect Anddea Reseam bundle** workflow to find patch names and option references. Common option values may be text, numbers, booleans, or comma-separated/list values as defined by the patch.
+Доступные ключи и допустимые значения зависят от версии набора патчей. Имена патчей и ссылки на параметры можно посмотреть через workflow **Inspect Anddea Reseam bundle**. В зависимости от патча значения могут быть текстом, числом, логическим значением или списком — используй формат, указанный самим патчем.
 
-### Example app configuration
+### Пример конфигурации
 
 ~~~json
 {
@@ -94,102 +94,102 @@ The available keys and accepted values depend on the selected patch bundle. Use 
 }
 ~~~
 
-## Reseam CLI: `reseam patch`
+## Reseam CLI: команда `reseam patch`
 
-Reseam's `patch` command applies signed patch bundles to an app and signs the result. See the [official CLI documentation](https://reseam.app/docs/cli/patch/).
+Команда `patch` применяет подписанные наборы патчей к приложению и подписывает результат. Полный справочник доступен в [официальной документации CLI](https://reseam.app/ru/docs/cli/patch/).
 
 ```bash
-reseam patch <APK> --bundle <path> --trust <public-key> [options]
+reseam patch <APK> --bundle <path> --trust <public-key> [параметры]
 ```
 
-The input can be an APK, APKM, XAPK, or APKS archive. Extra split APKs can be supplied with `--split`.
+На вход можно передать APK, APKM, XAPK или архив APKS. Дополнительные split APK передаются через `--split`.
 
-### All command arguments
+### Все аргументы команды
 
-| **Flag** | **Description** |
+| **Флаг** | **Описание** |
 | --- | --- |
-| `<APK>` | The APK, APKM, XAPK, or APKS to patch. |
-| `--bundle <path>` | A bundle to load; repeatable, required. |
-| `--trust <key>` | A signer to accept; repeatable. |
-| `--split <path>` | An extra split APK; repeatable. |
-| `--preset <preset>` | `recommended` (default), `all`, or `none`. |
-| `--enable <patch>`, `--disable <patch>` | Add or remove a patch; repeatable. |
-| `--option <patch>.<key>=<value>` | Set an option; repeatable. |
-| `--ignore-versions` | Run patches on app versions they weren't made for. |
-| `--output <file>` | Output file: an APK for a single APK, or an `.apks` file for any input. |
-| `--output-dir <dir>` | Output folder. |
-| `--key <pk8>`, `--cert <der>` | Signing key and certificate, together. |
-| `--keystore <file>` | Sign with the first key in a PKCS#12 keystore. |
-| `--keystore-password <password>` | The keystore's password; also read from `RESEAM_KEYSTORE_PASSWORD`. |
-| `--abi <abi>` | Build for a phone with this ABI, keeping only the native libraries it loads; repeatable, in the phone's order. |
-| `--mount` | Build for mounting over the installed app; leaves out patches that edit the manifest, or native code the app loads from extracted libraries. |
-| `--leave-out-failed` | Write the output without failed patches and the patches that need them. |
-| `--trace` | Test build: log each place a patch changed the app's code when the app runs it. |
-| `--dry-run` | Check the bundles, selection, and options, without patching or writing. |
+| `<APK>` | APK, APKM, XAPK или APKS, который нужно пропатчить. |
+| `--bundle <path>` | Подключаемый набор патчей; обязательный аргумент, можно повторять. |
+| `--trust <key>` | Доверенный подписант набора; можно повторять. |
+| `--split <path>` | Дополнительный split APK; можно повторять. |
+| `--preset <preset>` | `recommended` (по умолчанию), `all` или `none`. |
+| `--enable <patch>`, `--disable <patch>` | Добавить или исключить патч; можно повторять. |
+| `--option <patch>.<key>=<value>` | Задать параметр патча; можно повторять. |
+| `--ignore-versions` | Запускать патчи на версиях приложения, для которых они не предназначались. |
+| `--output <file>` | Выходной файл: APK для одного APK или файл `.apks` для любого входного формата. |
+| `--output-dir <dir>` | Папка для результата. |
+| `--key <pk8>`, `--cert <der>` | Ключ и сертификат подписи; используются вместе. |
+| `--keystore <file>` | Подписать первым ключом из хранилища PKCS#12. |
+| `--keystore-password <password>` | Пароль хранилища; также читается из `RESEAM_KEYSTORE_PASSWORD`. |
+| `--abi <abi>` | Собирать для устройства с этой ABI, оставляя только используемые им нативные библиотеки; можно повторять в порядке ABI устройства. |
+| `--mount` | Создать сборку для монтирования поверх установленного приложения; исключает патчи, изменяющие манифест или нативный код, загружаемый приложением из извлечённых библиотек. |
+| `--leave-out-failed` | Записать результат без патчей с ошибками и патчей, которые от них зависят. |
+| `--trace` | Тестовая сборка: записывать в лог места, где патч изменил код приложения при его выполнении. |
+| `--dry-run` | Проверить наборы, выбор патчей и параметры без патчинга и записи результата. |
 
-Patch names can be given by display name, patch ID, or full reference `<bundle>/<id>`.
+Патч можно указать по отображаемому имени, ID или полной ссылке вида `<bundle>/<id>`.
 
-### APK vs APKS in this project
+### APK и APKS в этом проекте
 
-Reseam can output an **APKS** archive containing APK files, for example when working with split packages. This project explicitly sets `--output` to a single **.apk** file instead. The result is a regular APK that can be installed and updated through **Obtainium**, without requiring an APKS installer.
+Reseam может создавать архив **APKS**, содержащий APK-файлы, например при работе со split-пакетами. В этом проекте явно задаётся `--output` с выходным файлом **.apk**. Поэтому результат распространяется как обычный APK — его можно устанавливать и обновлять через **Obtainium**, без отдельного установщика APKS.
 
-The workflow currently passes `--bundle`, `--trust`, `--preset`, `--keystore`, and `--output` automatically. It builds repeatable `--abi`, `--enable`, `--disable`, and `--option` arguments from `config/patches.json`. The remaining CLI arguments are documented for reference and are not currently exposed as workflow settings.
+Сейчас workflow автоматически передаёт `--bundle`, `--trust`, `--preset`, `--keystore` и `--output`. Аргументы `--abi`, `--enable`, `--disable` и `--option` формируются на основе `config/patches.json`. Остальные аргументы приведены как справочник CLI и пока не вынесены в настройки workflow.
 
-## APK acquisition and cache
+## Получение APK и кеширование
 
-The workflow looks up available app versions on APKMirror. If APKMirror version discovery is unavailable, it falls back to Uptodown's version list. For each candidate version, it tries to obtain the original APK from APKMirror first, then Uptodown; YouTube also has a configured GitHub Releases fallback.
+Workflow получает список доступных версий приложения с APKMirror. Если получить список версий APKMirror не удаётся, используется список версий Uptodown. Для каждой подходящей версии сначала выполняется попытка скачать исходный APK с APKMirror, затем с Uptodown. Для YouTube также настроен резервный источник — GitHub Releases.
 
-Versions are checked from newest to oldest. The workflow does not choose a version only because it is the newest: it runs the actual Reseam patch operation and accepts the first version that Reseam successfully patches. If `version` is pinned in `config/patches.json`, only that exact version is attempted; it will not silently switch to another version.
+Версии проверяются от новых к старым. Сборщик не выбирает версию только по принципу «самая новая»: он запускает реальный процесс патчинга через Reseam и берёт первую версию, которую Reseam успешно пропатчил. Если в `config/patches.json` указано поле `version`, проверяется только эта конкретная версия — автоматического перехода на другую версию не будет.
 
-Before an APK is used, the workflow checks that it is a valid archive and verifies its original Google signing certificate against the trusted fingerprints in `sig.txt`. Untrusted or damaged downloads and cache files are rejected.
+Перед использованием APK проверяется как архив, а его исходная подпись Google сверяется с доверенными отпечатками сертификатов из `sig.txt`. Повреждённые файлы и APK с недоверенной подписью отклоняются — в том числе при чтении из кеша.
 
-### What is cached
+### Что именно кешируется
 
-The cache stores the **original, unpatched APK**, not the final patched app. Cache entries are separated by app package, app version, and selected ABI, so a cached file is reused only for the matching version/architecture.
+Кешируется **оригинальный APK приложения, ещё без патчей**, а не готовый пропатченный файл. Записи кеша разделяются по package приложения, версии и выбранной ABI. Поэтому исходный APK используется повторно только для совпадающей версии и архитектуры.
 
-Two cache layers are used:
+Используются два уровня кеширования:
 
-- GitHub Actions cache restores APK files between workflow runs.
-- The repository's `stock-cache` GitHub Release stores persistent APK cache assets with SHA-256 checksum files. A downloaded cache asset is checksum-verified and its APK signature is checked again before use.
+- Кеш GitHub Actions сохраняет APK между запусками workflow.
+- В GitHub Releases репозитория создаётся отдельный релиз `stock-cache` с постоянными файлами исходных APK и контрольными суммами SHA-256. При скачивании кеш-файл проверяется по контрольной сумме, а затем повторно проверяется его подпись.
 
-On a cache hit, the original APK is passed through Reseam again using the current patch bundle, preset, ABI and `patches.json` settings. This means a new patch release or changed configuration can produce a new patched APK without downloading the same original app version again. A newly downloaded original APK is added to the persistent cache only after Reseam successfully patches it.
+Даже если исходный APK найден в кеше, Reseam запускается заново с текущим набором патчей, пресетом, ABI и настройками из `patches.json`. Поэтому после обновления патчей или изменения конфигурации можно получить новый пропатченный APK, не скачивая повторно ту же исходную версию приложения. Новый исходный APK добавляется в постоянный кеш только после успешного патчинга через Reseam.
 
-## Fork setup: signing key and GitHub Secrets
+## Настройка форка: ключ подписи и GitHub Secrets
 
-A fork needs its own signing keystore and password. The keystore is used to sign every generated APK. Keep using the same keystore for future builds: changing it means Android will treat the result as a differently signed app, and it cannot update an installation signed with the previous key.
+Для форка понадобится собственное хранилище ключа подписи и пароль. Этим ключом подписывается каждый собранный APK. Используй один и тот же ключ для всех последующих сборок: если заменить его, Android будет считать приложение подписанным другим разработчиком, и обновить прежнюю установку поверх него не получится.
 
-1. On your phone, open **Reseam Manager** and patch any app once. During the signing setup, create a keystore and set a password.
-2. Save/export the generated signing key (keystore) from the phone to a secure location. Keep a backup; do not regenerate it for every build.
-3. Convert the keystore file to a Base64 string. On Linux:
+1. На телефоне открой **Reseam Manager** и один раз пропатчь любое приложение. Во время настройки подписи создай хранилище ключа (keystore) и задай для него пароль.
+2. Сохрани или экспортируй созданный ключ подписи (файл keystore) с телефона в безопасное место. Сделай резервную копию — не создавай новый ключ для каждой сборки.
+3. Преобразуй файл keystore в строку Base64. В Linux:
    ```bash
    base64 -w 0 reseam-signing.p12
    ```
-   On macOS:
+   В macOS:
    ```bash
    base64 -i reseam-signing.p12 | tr -d '\\n'
    ```
-4. In your fork on GitHub, open **Settings → Secrets and variables → Actions → New repository secret**.
-5. Create these two repository secrets:
-   - `RESEAM_SIGNING_KEYSTORE_BASE64` — paste the Base64 string from step 3.
-   - `RESEAM_SIGNING_KEYSTORE_PASSWORD` — enter the password you created in Reseam Manager.
-6. Save both secrets and run the build workflow.
+4. В своём форке на GitHub открой **Settings → Secrets and variables → Actions → New repository secret**.
+5. Создай два секрета репозитория:
+   - `RESEAM_SIGNING_KEYSTORE_BASE64` — вставь строку Base64 из шага 3.
+   - `RESEAM_SIGNING_KEYSTORE_PASSWORD` — укажи пароль, который создал в Reseam Manager.
+6. Сохрани оба секрета и запускай workflow сборки.
 
-The workflow decodes `RESEAM_SIGNING_KEYSTORE_BASE64` into a temporary PKCS#12 file, passes the password to Reseam through `RESEAM_KEYSTORE_PASSWORD`, and removes the temporary signing file at the end of the job.
+Во время сборки workflow декодирует `RESEAM_SIGNING_KEYSTORE_BASE64` во временный файл PKCS#12, передаёт пароль Reseam через переменную `RESEAM_KEYSTORE_PASSWORD` и удаляет временный файл с ключом в конце задания.
 
-**Security:** never commit the keystore, its password, or the Base64 string to the repository. Base64 is only an encoding, not encryption. Store the original keystore and password safely; anyone who obtains both can sign apps as your build.
+**Безопасность:** не добавляй keystore, пароль или строку Base64 в файлы репозитория и не публикуй их. Base64 — это только кодирование, а не шифрование. Надёжно храни оригинальный keystore и пароль: тот, кто получит оба значения, сможет подписывать приложения твоим ключом.
 
-## Output
+## Результат
 
-Each successful build produces a signed, single-file **.apk**. Actions artifacts are kept for 14 days; published APKs are available in [GitHub Releases](https://github.com/ausypher/reseam-anddea/releases).
+Каждая успешная сборка создаёт один подписанный файл **.apk**. Артефакты Actions хранятся 14 дней, готовые APK доступны в [GitHub Releases](https://github.com/ausypher/reseam-anddea/releases).
 
-Keep the same signing key between builds to allow installing updates over an existing app.
+Используй один и тот же ключ подписи для последующих сборок, чтобы устанавливать обновления поверх уже установленного приложения.
 
-## Thanks
+## Благодарности
 
-- [Reseam](https://github.com/Reseam/reseam) — patching CLI.
-- [Anddea](https://github.com/anddea/revanced-patches) — patch collection.
-- [Vantage](https://github.com/pmaxhogan/vantage) — thanks for the APK acquisition approach.
+- [Reseam](https://github.com/Reseam/reseam) — CLI для патчинга.
+- [Anddea](https://github.com/anddea/revanced-patches) — набор патчей.
+- [Vantage](https://github.com/pmaxhogan/vantage) — спасибо за способ получения APK.
 
-## License
+## Лицензия
 
-This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE).
+Проект распространяется бесплатно на условиях **GNU General Public License v3.0 (GPL-3.0)**. Полный текст лицензии: [LICENSE](LICENSE).
