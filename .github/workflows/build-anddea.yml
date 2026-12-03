@@ -115,9 +115,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/apk
-          key: stock-apk-${{ runner.os }}-${{ matrix.app }}-arm64-v8a-${{ hashFiles('scripts/acquire_apk.py') }}
+          key: stock-apk-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('scripts/acquire_apk.py', 'config/patches.json') }}
           restore-keys: |
-            stock-apk-${{ runner.os }}-${{ matrix.app }}-arm64-v8a-
+            stock-apk-${{ runner.os }}-${{ matrix.app }}-
 
       - name: Restore NEW signing keystore
         shell: bash
@@ -162,9 +162,8 @@ jobs:
             echo "## ${APP_ID} build"
             echo "- Stock version: ${VERSION}"
             echo "- Anddea bundle: ${ANDDEA_TAG}"
-            echo "- ABI: arm64-v8a"
-            echo "- Reseam CLI: $("
-              "$RESEAM_BIN" --version)"
+            echo "- ABI(s): $(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)"
+            echo "- Reseam CLI: $("$RESEAM_BIN" --version)"
             echo "- Output: dist/${APP_ID}-anddea.apks"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -197,7 +196,7 @@ jobs:
           body: |
             Automatically updated by GitHub Actions.
             Includes the successful patched app builds from the latest run.
-            Architecture: arm64-v8a.
+            Architecture selection follows config/patches.json (Reseam --abi).
           files: release/*.apks
           overwrite_files: true
           fail_on_unmatched_files: true
