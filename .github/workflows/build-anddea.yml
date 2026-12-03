@@ -190,7 +190,12 @@ jobs:
           safe_version="$(printf '%s' "$version" | sed 's/[^A-Za-z0-9._+-]/-/g')"
           safe_anddea_version="$(printf '%s' "$anddea_version" | sed 's/[^A-Za-z0-9._+-]/-/g')"
           safe_abis="$(printf '%s' "$abis" | sed 's/,/+/g; s/[^A-Za-z0-9._+-]/-/g; s/ /-/g')"
-          filename="${APP_ID}-v${safe_version}-${safe_abis}-anddea-${safe_anddea_version}.apks"
+          case "$APP_ID" in
+            youtube) app_name=youtube ;;
+            music) app_name=youtube-music ;;
+            *) echo "::error::Unknown app id: $APP_ID"; exit 1 ;;
+          esac
+          filename="${app_name}-v${safe_version}-${safe_abis}-anddea-${safe_anddea_version}.apks"
           mv "$output" "dist/$filename"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
