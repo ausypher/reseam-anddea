@@ -6,8 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = {
-    "youtube": {"package": "com.google.android.youtube", "url": "https://www.apkmirror.com/apk/google-inc/youtube", "uptodown": "https://youtube.en.uptodown.com/android"},
-    "music": {"package": "com.google.android.apps.youtube.music", "url": "https://www.apkmirror.com/apk/google-inc/youtube-music", "uptodown": "https://youtube-music.en.uptodown.com/android"},
+    "youtube": {"package": "com.google.android.youtube", "url": "https://www.apkmirror.com/apk/google-inc/youtube", "uptodown": "https://youtube.en.uptodown.com/android", "github": "https://github.com/dj-tanjid/AppRepo/releases/tag/com.google.android.youtube"},
+    "music": {"package": "com.google.android.apps.youtube.music", "url": "https://www.apkmirror.com/apk/google-inc/youtube-music", "uptodown": "https://youtube-music.en.uptodown.com/android", "github": "https://github.com/dj-tanjid/AppRepo/releases/tag/com.google.android.apps.youtube.music"},
 }
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -73,7 +73,7 @@ def cache_upload(source: Path, package: str, version: str, arch: str) -> None:
     checksum = source.parent / f"{stem}.{ext}.sha256"
     shutil.copy2(source, asset)
     digest = hashlib.sha256(asset.read_bytes()).hexdigest()
-    checksum.write_text(f"{digest}  {asset.name}\\n", encoding="utf-8")
+    checksum.write_text(f"{digest}  {asset.name}\n", encoding="utf-8")
     env = os.environ.copy()
     if env.get("GITHUB_TOKEN") and not env.get("GH_TOKEN"):
         env["GH_TOKEN"] = env["GITHUB_TOKEN"]
@@ -194,6 +194,62 @@ def download_uptodown(url: str, version: str, output: Path, arch: str) -> Path |
         return None
 
 
+def download_github_release(url: str, package: str, version: str, output: Path, arch: str) -> Path | None:
+    """Exact version/ABI GitHub Releases fallback used by morphe-bldr."""
+    try:
+        match = re.search(r"github\\.com/([^/]+)/([^/]+)/releases/tags?/([^/?#]+)", url, re.I)
+        if not match:
+            raise RuntimeError("GitHub source URL is not a release-tag URL")
+        owner, repo, tag = match.groups()
+        api = f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}"
+        env = os.environ.copy()
+        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+        token = env.get("GH_TOKEN") or env.get("GITHUB_TOKEN")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        from curl_cffi import requests
+        response = requests.get(api, headers=headers, impersonate="chrome", timeout=40)
+        response.raise_for_status()
+        release = response.json()
+        wanted_arch = "armeabi-v7a" if arch == "arm-v7a" else arch
+        matches = []
+        for asset in release.get("assets", []):
+            name = str(asset.get("name", ""))
+            low = name.lower()
+            if not low.endswith((".apk", ".apkm", ".xapk", ".zip")):
+                continue
+            stem = name.rsplit(".", 1)[0]
+            prefix = package + "-"
+            if not stem.lower().startswith(prefix.lower()):
+                continue
+            value = stem[len(prefix):]
+            asset_arch = "all"
+            for candidate in ("arm64-v8a", "armeabi-v7a", "arm-v7a", "x86_64", "x86", "all"):
+                suffix = "-" + candidate
+                if value.lower().endswith(suffix):
+                    asset_arch = candidate
+                    value = value[:-len(suffix)]
+                    break
+            if value != version or asset_arch not in (wanted_arch, "all"):
+                continue
+            matches.append((0 if asset_arch == wanted_arch else 1, asset))
+        if not matches:
+            raise RuntimeError(f"No exact {package} {version} {wanted_arch} asset in GitHub release")
+        asset = sorted(matches, key=lambda item: item[0])[0][1]
+        is_bundle = str(asset["name"]).lower().endswith((".apkm", ".xapk", ".zip"))
+        destination = output.with_suffix(".apkm") if is_bundle else output
+        with requests.get(asset["browser_download_url"], impersonate="chrome", timeout=120, stream=True) as response:
+            response.raise_for_status()
+            with destination.open("wb") as stream:
+                for chunk in response.iter_content(1024 * 1024):
+                    if chunk:
+                        stream.write(chunk)
+        return destination
+    except Exception as exc:
+        print(f"GitHub Releases fallback failed for {version}: {exc}", file=sys.stderr)
+        return None
+
+
 def main() -> int:
     if len(sys.argv) != 9:
         print("usage: acquire_apk.py <youtube|music> <reseam> <bundle> <trust-key> <cache-dir> <preset> <keystore> <output>", file=sys.stderr)
@@ -284,6 +340,7 @@ def main() -> int:
             source_attempts = [
                 ("APKMirror", lambda: download_apkmirror(app["url"], str(version), output, download_arch)),
                 ("Uptodown", lambda: download_uptodown(app["uptodown"], str(version), output, download_arch)),
+                ("GitHub Releases", lambda: download_github_release(app["github"], package, str(version), output, download_arch)),
             ]
             for source_name, fetch in source_attempts:
                 print(f"Trying {source_name} for {package} {version} ({download_arch})", file=sys.stderr)
