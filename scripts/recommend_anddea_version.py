@@ -77,19 +77,15 @@ def main():
         raise SystemExit("usage: recommend_anddea_version.py <patches.json> <youtube|music>")
     data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     target = PACKAGES[sys.argv[2]]
-    counts = Counter()
-    any_version = [0]
-    add_compatibility(data, target, counts, any_version)
+    ranked = ranked_versions(data, target)
 
-    if not counts:
+    if not ranked:
         print("Could not find compatible package/version declarations for", target, file=sys.stderr)
         print("Top-level keys:", list(data) if isinstance(data, dict) else type(data).__name__, file=sys.stderr)
         raise SystemExit(3)
 
-    ranked = sorted(counts.items(), key=lambda item: (-item[1], version_key(item[0])), reverse=False)
-    ranked.sort(key=lambda item: (-item[1], tuple((-kind, -value if kind == 0 else value) for kind, value in version_key(item[0]))))
     print(f"APP_PACKAGE={target}")
-    print(f"PATCHES_WITH_ANY_VERSION={any_version[0]}")
+    print("UNIVERSAL_PATCHES_EXCLUDED=true")
     print("RANK\tVERSION\tPATCH_COUNT")
     for index, (version, count) in enumerate(ranked, 1):
         print(f"{index}\t{version}\t{count}")
