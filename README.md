@@ -4,10 +4,10 @@ GitHub Actions project for applying the signed Anddea Reseam bundle to Android A
 
 ## Build
 
-- Downloads the latest stable Reseam CLI and latest signed Anddea bundle.
+- Downloads the latest stable Reseam CLI and the latest published signed Anddea bundle (dev or stable).
 - Acquires YouTube and YouTube Music APKs from APKMirror, tests real patch compatibility, and caches valid stock APKs.
 - Builds for the ABI list configured separately for YouTube and YouTube Music, using the configured signing key. YouTube uses the exact `version` pinned in `config/patches.json`; it will fail instead of silently choosing another version.
-- Uploads each successful build as an Actions artifact and publishes available outputs to the rolling [Latest Anddea builds release](https://github.com/ausypher/reseam-anddea/releases/tag/latest).
+- Uploads each successful build as an Actions artifact and publishes a timestamped release. The release channel is detected from the Anddea patch tag: `dev-*` releases are marked as pre-releases, while `stable-*` releases are regular releases. The rolling [Latest Anddea builds release](https://github.com/ausypher/reseam-anddea/releases/tag/latest) is also updated for compatibility; older timestamped releases remain available.
 
 Run it from **Actions → Build Anddea YouTube apps → Run workflow**. Choose YouTube, YouTube Music, or both, then select the base preset: `recommended`, `all`, or `none`.
 
@@ -52,7 +52,7 @@ The example names are illustrative; verify exact names/IDs in the current bundle
 
 - The output is an `.apks` archive. This can contain the base APK plus required split APKs; it is not two processor architectures. The build is restricted to `arm64-v8a`.
 - Keep the same PKCS#12 signing key for future updates, otherwise Android may refuse to install an update over the existing patched app.
-- GitHub Actions artifacts expire after 14 days; the rolling Release is the persistent download location.
+- GitHub Actions artifacts expire after 14 days. Timestamped Releases preserve build history; the rolling `latest` Release always points to the most recent successful publication.
 
 ## Official sources
 
