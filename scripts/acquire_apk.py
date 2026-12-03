@@ -27,14 +27,17 @@ def cache_download(package: str, version: str, arch: str, cache_dir: Path) -> Pa
     for ext in ("apkm", "apk"):
         asset = f"{stem}.{ext}"
         checksum = f"{asset}.sha256"
-        result = run(["gh", "release", "download", "stock-cache",
-                      "--pattern", asset, "--pattern", checksum,
-                      "--dir", str(cache_dir)])
+        env = os.environ.copy()
+    if env.get("GITHUB_TOKEN") and not env.get("GH_TOKEN"):
+        env["GH_TOKEN"] = env["GITHUB_TOKEN"]
+    result = subprocess.run(["gh", "release", "download", "stock-cache",
+                             "--pattern", asset, "--pattern", checksum,
+                             "--dir", str(cache_dir)],
+                            text=True, capture_output=True, env=env)
         candidate = cache_dir / asset
         checksum_file = cache_dir / checksum
         if result.returncode or not candidate.is_file() or not checksum_file.is_file():
             continue
-        verified = run(["sha256sum", "-c", checksum],)
         # sha256sum must run in the directory containing the downloaded assets.
         verified = subprocess.run(["sha256sum", "-c", checksum], cwd=cache_dir,
                                   text=True, capture_output=True)
@@ -71,17 +74,23 @@ def cache_upload(source: Path, package: str, version: str, arch: str) -> None:
     shutil.copy2(source, asset)
     digest = hashlib.sha256(asset.read_bytes()).hexdigest()
     checksum.write_text(f"{digest}  {asset.name}\\n", encoding="utf-8")
-    view = run(["gh", "release", "view", "stock-cache"])
+    env = os.environ.copy()
+    if env.get("GITHUB_TOKEN") and not env.get("GH_TOKEN"):
+        env["GH_TOKEN"] = env["GITHUB_TOKEN"]
+    def gh(args: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["gh", *args], text=True, capture_output=True, env=env)
+
+    view = gh(["release", "view", "stock-cache"])
     if view.returncode:
-        created = run(["gh", "release", "create", "stock-cache", "--draft",
+        created = gh(["release", "create", "stock-cache", "--draft",
                        "--title", "Stock APK cache",
                        "--notes", "Original APK cache keyed by package, version and architecture."])
         if created.returncode:
             print(f"Could not create stock-cache release: {created.stderr}", file=sys.stderr)
             return
     else:
-        run(["gh", "release", "edit", "stock-cache", "--draft"])
-    uploaded = run(["gh", "release", "upload", "stock-cache", str(asset), str(checksum), "--clobber"])
+        gh(["release", "edit", "stock-cache", "--draft"])
+    uploaded = gh(["release", "upload", "stock-cache", str(asset), str(checksum), "--clobber"])
     if uploaded.returncode:
         print(f"Could not upload stock APK to cache: {uploaded.stderr}", file=sys.stderr)
     else:
