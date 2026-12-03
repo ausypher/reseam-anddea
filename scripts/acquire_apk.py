@@ -6,8 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = {
-    "youtube": {"package": "com.google.android.youtube", "url": "https://www.apkmirror.com/apk/google-inc/youtube"},
-    "music": {"package": "com.google.android.apps.youtube.music", "url": "https://www.apkmirror.com/apk/google-inc/youtube-music"},
+    "youtube": {"package": "com.google.android.youtube", "url": "https://www.apkmirror.com/apk/google-inc/youtube", "uptodown": "https://youtube.en.uptodown.com/android"},
+    "music": {"package": "com.google.android.apps.youtube.music", "url": "https://www.apkmirror.com/apk/google-inc/youtube-music", "uptodown": "https://youtube-music.en.uptodown.com/android"},
 }
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -28,12 +28,12 @@ def cache_download(package: str, version: str, arch: str, cache_dir: Path) -> Pa
         asset = f"{stem}.{ext}"
         checksum = f"{asset}.sha256"
         env = os.environ.copy()
-    if env.get("GITHUB_TOKEN") and not env.get("GH_TOKEN"):
-        env["GH_TOKEN"] = env["GITHUB_TOKEN"]
-    result = subprocess.run(["gh", "release", "download", "stock-cache",
-                             "--pattern", asset, "--pattern", checksum,
-                             "--dir", str(cache_dir)],
-                            text=True, capture_output=True, env=env)
+        if env.get("GITHUB_TOKEN") and not env.get("GH_TOKEN"):
+            env["GH_TOKEN"] = env["GITHUB_TOKEN"]
+        result = subprocess.run(["gh", "release", "download", "stock-cache",
+                                 "--pattern", asset, "--pattern", checksum,
+                                 "--dir", str(cache_dir)],
+                                text=True, capture_output=True, env=env)
         candidate = cache_dir / asset
         checksum_file = cache_dir / checksum
         if result.returncode or not candidate.is_file() or not checksum_file.is_file():
@@ -97,6 +97,101 @@ def cache_upload(source: Path, package: str, version: str, arch: str) -> None:
         print(f"Cached stock APK: {package} {version} ({arch})", file=sys.stderr)
     asset.unlink(missing_ok=True)
     checksum.unlink(missing_ok=True)
+
+
+def download_apkmirror(url: str, version: str, output: Path, arch: str) -> Path | None:
+    result = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "download",
+                  url, version, str(output), arch, "nodpi"])
+    if result.returncode:
+        print(f"APKMirror failed for {version}: {result.stderr[-1200:]}", file=sys.stderr)
+        return None
+    try:
+        return Path(json.loads(result.stdout)["path"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def download_uptodown(url: str, version: str, output: Path, arch: str) -> Path | None:
+    """Fallback matching morphe-bldr's Uptodown exact-version/ABI selection."""
+    try:
+        from bs4 import BeautifulSoup
+        from curl_cffi import requests
+        session = requests.Session(impersonate="chrome")
+        versions_url = url.rstrip("/") + "/versions"
+        page = session.get(versions_url, timeout=40)
+        page.raise_for_status()
+        soup = BeautifulSoup(page.text, "html.parser")
+        detail = soup.select_one("#detail-app-name[data-code]")
+        data_code = detail.get("data-code") if detail else None
+        if not data_code:
+            match = re.search(r'data-code=["\\'](\\d+)["\\']', page.text)
+            data_code = match.group(1) if match else None
+        if not data_code:
+            raise RuntimeError("Uptodown data-code not found")
+        target = version.strip()
+        entry = None
+        for page_no in range(1, 21):
+            response = session.get(f"{url.rstrip('/')}/apps/{data_code}/versions/{page_no}", timeout=40)
+            if response.status_code != 200:
+                continue
+            try:
+                rows = response.json().get("data", [])
+            except Exception:
+                continue
+            for row in rows:
+                if str(row.get("version", "")).strip() == target:
+                    entry = row
+                    break
+            if entry:
+                break
+        if not entry:
+            raise RuntimeError(f"Uptodown does not list exact version {version}")
+        vdata = entry.get("versionURL") or {}
+        version_url = "/".join(str(vdata.get(k, "")).strip("/") for k in ("url", "extraURL", "versionID") if vdata.get(k))
+        detail_response = session.get(version_url, timeout=40)
+        detail_response.raise_for_status()
+        detail_soup = BeautifulSoup(detail_response.text, "html.parser")
+        variants = detail_soup.select_one(".button.variants[data-version]")
+        is_bundle = str(entry.get("kindFile", "")).lower() == "xapk"
+        if variants:
+            base_url = url.rstrip("/").rsplit("/", 1)[0]
+            files_response = session.get(f"{base_url}/app/{data_code}/version/{variants['data-version']}/files", timeout=40)
+            files_html = files_response.json().get("content", "")
+            files_soup = BeautifulSoup(files_html, "html.parser")
+            matched_id = None
+            for variant in files_soup.select(".variant"):
+                label = variant.get_text(" ", strip=True).lower()
+                file_type = variant.select_one(".v-file > span")
+                bundle = bool(file_type and file_type.get_text(strip=True).lower() == "xapk")
+                file_id = variant.select_one(".v-report[data-file-id]")
+                if not file_id:
+                    continue
+                if arch.lower() in label or "all" in label or "universal" in label:
+                    matched_id = file_id["data-file-id"]
+                    is_bundle = bundle
+                    break
+            if matched_id:
+                detail_response = session.get(f"{url.rstrip('/')}/download/{matched_id}-x", timeout=40)
+                detail_response.raise_for_status()
+                detail_soup = BeautifulSoup(detail_response.text, "html.parser")
+        button = detail_soup.select_one("#detail-download-button[data-url]")
+        if not button:
+            raise RuntimeError("Uptodown download button missing")
+        download_url = "https://dw.uptodown.com/dwn/" + button["data-url"]
+        destination = output.with_suffix(".apkm") if is_bundle else output
+        with session.get(download_url, stream=True, timeout=120) as response:
+            response.raise_for_status()
+            with destination.open("wb") as stream:
+                for chunk in response.iter_content(1024 * 1024):
+                    if chunk:
+                        stream.write(chunk)
+        with zipfile.ZipFile(destination) as archive:
+            if archive.testzip() is not None:
+                raise zipfile.BadZipFile("Uptodown download failed ZIP validation")
+        return destination
+    except Exception as exc:
+        print(f"Uptodown fallback failed for {version}: {exc}", file=sys.stderr)
+        return None
 
 
 def main() -> int:
@@ -184,30 +279,31 @@ def main() -> int:
                 existing = [cached]
         if not existing:
             output = cache / f"{package}-{safe}-{cache_arch}.apk"
-            dl = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "download", app["url"], str(version), str(output), download_arch, "nodpi"])
-            if dl.returncode:
-                print(f"APKMirror download failed for {version}: {dl.stderr}", file=sys.stderr)
-                continue
-            try:
-                downloaded = Path(json.loads(dl.stdout)["path"])
-                if downloaded.is_file() and downloaded.stat().st_size >= 4:
+            # Source order copied from morphe-bldr: cache first, then APKMirror,
+            # followed by the configured Uptodown fallback for YouTube apps.
+            source_attempts = [
+                ("APKMirror", lambda: download_apkmirror(app["url"], str(version), output, download_arch)),
+                ("Uptodown", lambda: download_uptodown(app["uptodown"], str(version), output, download_arch)),
+            ]
+            for source_name, fetch in source_attempts:
+                print(f"Trying {source_name} for {package} {version} ({download_arch})", file=sys.stderr)
+                downloaded_path = fetch()
+                if downloaded_path and downloaded_path.is_file() and downloaded_path.stat().st_size >= 4:
                     try:
-                        with zipfile.ZipFile(downloaded) as archive:
+                        with zipfile.ZipFile(downloaded_path) as archive:
                             names = archive.namelist()
                             valid = archive.testzip() is None and (
                                 "AndroidManifest.xml" in names
-                                or any(name.endswith(".apk") for name in names)
+                                or any(name.lower().endswith(".apk") for name in names)
                             )
                         if valid:
-                            existing = [downloaded]
-                        else:
-                            downloaded.unlink(missing_ok=True)
-                            print(f"Rejected invalid APK container from source: {downloaded}", file=sys.stderr)
+                            existing = [downloaded_path]
+                            break
                     except (zipfile.BadZipFile, OSError):
-                        downloaded.unlink(missing_ok=True)
-                        print(f"Rejected non-ZIP download from source: {downloaded}", file=sys.stderr)
-            except (ValueError, KeyError, TypeError):
-                continue
+                        pass
+                    downloaded_path.unlink(missing_ok=True)
+                    print(f"Rejected invalid archive from {source_name}", file=sys.stderr)
+
 
         for apk in existing:
             # A cache hit is already persistent. A newly downloaded source APK
