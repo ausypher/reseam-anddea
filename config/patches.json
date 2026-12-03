@@ -7,7 +7,7 @@
     "disable": [],
     "options": {
       "rvx-patches/app.morphe.patches.youtube.layout.branding.customBrandingPatch.appIcon": "mmt",
-      "rvx-patches/app.morphe.patches.youtube.layout.translations.translationsPatch.selectedTranslations": "ru-rRU"
+      "rvx-patches/app.morphe.patches.youtube.layout.translations.translationsPatch.selectedStringResources": "ru-rRU"
     }
   },
   "music": {
