@@ -135,6 +135,49 @@ Reseam can output an **APKS** archive containing APK files, for example when wor
 
 The workflow currently passes `--bundle`, `--trust`, `--preset`, `--keystore`, and `--output` automatically. It builds repeatable `--abi`, `--enable`, `--disable`, and `--option` arguments from `config/patches.json`. The remaining CLI arguments are documented for reference and are not currently exposed as workflow settings.
 
+## APK acquisition and cache
+
+The workflow looks up available app versions on APKMirror. If APKMirror version discovery is unavailable, it falls back to Uptodown's version list. For each candidate version, it tries to obtain the original APK from APKMirror first, then Uptodown; YouTube also has a configured GitHub Releases fallback.
+
+Versions are checked from newest to oldest. The workflow does not choose a version only because it is the newest: it runs the actual Reseam patch operation and accepts the first version that Reseam successfully patches. If `version` is pinned in `config/patches.json`, only that exact version is attempted; it will not silently switch to another version.
+
+Before an APK is used, the workflow checks that it is a valid archive and verifies its original Google signing certificate against the trusted fingerprints in `sig.txt`. Untrusted or damaged downloads and cache files are rejected.
+
+### What is cached
+
+The cache stores the **original, unpatched APK**, not the final patched app. Cache entries are separated by app package, app version, and selected ABI, so a cached file is reused only for the matching version/architecture.
+
+Two cache layers are used:
+
+- GitHub Actions cache restores APK files between workflow runs.
+- The repository's `stock-cache` GitHub Release stores persistent APK cache assets with SHA-256 checksum files. A downloaded cache asset is checksum-verified and its APK signature is checked again before use.
+
+On a cache hit, the original APK is passed through Reseam again using the current patch bundle, preset, ABI and `patches.json` settings. This means a new patch release or changed configuration can produce a new patched APK without downloading the same original app version again. A newly downloaded original APK is added to the persistent cache only after Reseam successfully patches it.
+
+## Fork setup: signing key and GitHub Secrets
+
+A fork needs its own signing keystore and password. The keystore is used to sign every generated APK. Keep using the same keystore for future builds: changing it means Android will treat the result as a differently signed app, and it cannot update an installation signed with the previous key.
+
+1. On your phone, open **Reseam Manager** and patch any app once. During the signing setup, create a keystore and set a password.
+2. Save/export the generated signing key (keystore) from the phone to a secure location. Keep a backup; do not regenerate it for every build.
+3. Convert the keystore file to a Base64 string. On Linux:
+   ```bash
+   base64 -w 0 reseam-signing.p12
+   ```
+   On macOS:
+   ```bash
+   base64 -i reseam-signing.p12 | tr -d '\\n'
+   ```
+4. In your fork on GitHub, open **Settings → Secrets and variables → Actions → New repository secret**.
+5. Create these two repository secrets:
+   - `RESEAM_SIGNING_KEYSTORE_BASE64` — paste the Base64 string from step 3.
+   - `RESEAM_SIGNING_KEYSTORE_PASSWORD` — enter the password you created in Reseam Manager.
+6. Save both secrets and run the build workflow.
+
+The workflow decodes `RESEAM_SIGNING_KEYSTORE_BASE64` into a temporary PKCS#12 file, passes the password to Reseam through `RESEAM_KEYSTORE_PASSWORD`, and removes the temporary signing file at the end of the job.
+
+**Security:** never commit the keystore, its password, or the Base64 string to the repository. Base64 is only an encoding, not encryption. Store the original keystore and password safely; anyone who obtains both can sign apps as your build.
+
 ## Output
 
 Each successful build produces a signed, single-file **.apk**. Actions artifacts are kept for 14 days; published APKs are available in [GitHub Releases](https://github.com/ausypher/reseam-anddea/releases).
