@@ -3,6 +3,7 @@
 from __future__ import annotations
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
+from recommend_anddea_version import ranked_versions
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = {
@@ -349,7 +350,6 @@ def main() -> int:
     enable = app_config.get("enable", [])
     disable = app_config.get("disable", [])
     options = app_config.get("options", {})
-    pinned_version = app_config.get("version")
     # Reseam's official --abi flag is repeatable; order matters and follows
     # the target device's ABI preference order. An empty list means no filtering.
     abis = app_config.get("abis", ["arm64-v8a"])
@@ -377,29 +377,23 @@ def main() -> int:
     ):
         raise SystemExit(f"Invalid 'options' object for {app_id} in {config_path}; use patch.option: value strings")
 
-    meta = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "metadata", app["url"]])
-    versions = []
-    if meta.returncode == 0:
-        try:
-            versions = json.loads(meta.stdout).get("versions", [])
-        except (ValueError, AttributeError):
-            versions = []
-    else:
-        print(f"APKMirror metadata unavailable; trying configured fallback: {meta.stderr[-1000:]}", file=sys.stderr)
-    if not versions and not pinned_version:
-        print("APKMirror version discovery failed; checking Uptodown version list", file=sys.stderr)
-        versions = uptodown_versions(app["uptodown"])
-    if pinned_version:
-        # APKMirror's uploads index can omit older releases even though its
-        # release search/download endpoint can still resolve them. Treat the
-        # Anddea-supported version as authoritative and ask the scraper to
-        # resolve it directly; never fall back to an unsupported version.
-        versions = [str(pinned_version).strip()]
-    if not versions:
-        raise SystemExit(f"No versions could be discovered from APKMirror or Uptodown for {package}")
+    # Rank versions using explicit compatibility declared by Anddea patches.
+    # Universal patches are excluded from this calculation.
+    index_path = Path(patch_index)
+    if not index_path.is_file():
+        raise SystemExit(f"Anddea patch index not found: {index_path}")
+    try:
+        patch_data = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot read Anddea patch index: {exc}")
+    ranked = ranked_versions(patch_data, package)
+    if not ranked:
+        raise SystemExit(f"No explicit Anddea version requirements found for {package}")
+    versions = [version for version, _ in ranked]
+    print(f"ANDDEA_RECOMMENDED_VERSION={versions[0]}")
+    print("ANDDEA_VERSION_RANKING=" + ", ".join(f"{version}:{count}" for version, count in ranked))
 
-    # APKMirror returns newest-first. A real patch attempt is the compatibility
-    # check: Reseam --dry-run does not inspect patch targets.
+    # Try Anddea-ranked versions; a real patch attempt remains the final compatibility check.
     for version in versions:
         safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
         candidates = [cache / f"{package}-{safe}-{cache_arch}.apkm", cache / f"{package}-{safe}-{cache_arch}.apk"]
