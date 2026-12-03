@@ -302,17 +302,3 @@ jobs:
           make_latest: ${{ steps.release.outputs.channel == 'stable' && 'true' || 'false' }}
           draft: false
           prerelease: ${{ steps.release.outputs.prerelease }}
-
-      - name: Update rolling latest compatibility release
-        if: steps.release.outputs.tag != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: Latest Anddea builds (${{ steps.release.outputs.channel }})
-          body_path: release-notes.md
-          files: release/*.apks
-          overwrite_files: true
-          fail_on_unmatched_files: true
-          make_latest: false
-          draft: false
-          prerelease: ${{ steps.release.outputs.prerelease }}
