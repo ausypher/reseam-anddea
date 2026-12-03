@@ -66,13 +66,11 @@ def main() -> int:
         raise SystemExit("Could not read APKMirror version list")
     versions = json.loads(meta.stdout).get("versions", [])
     if pinned_version:
-        # A configured version is authoritative: never silently fall back to a
-        # newer or older APK if the requested Anddea target is unavailable.
-        versions = [v for v in versions if str(v).strip() == str(pinned_version).strip()]
-        if not versions:
-            raise SystemExit(
-                f"Configured Anddea target version {pinned_version} is not available on APKMirror for {package}"
-            )
+        # APKMirror's uploads index can omit older releases even though its
+        # release search/download endpoint can still resolve them. Treat the
+        # Anddea-supported version as authoritative and ask the scraper to
+        # resolve it directly; never fall back to an unsupported version.
+        versions = [str(pinned_version).strip()]
     if not versions:
         raise SystemExit(f"APKMirror returned no stable versions for {package}")
 
