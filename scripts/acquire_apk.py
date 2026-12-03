@@ -21,7 +21,6 @@ def main() -> int:
     if app_id not in APPS or preset not in {"recommended", "all", "none"}:
         raise SystemExit("Invalid app id or preset")
     app = APPS[app_id]
-    package, arch = app["package"], "arm64-v8a"
     cache, final_path = Path(cache_dir), Path(final_output)
     cache.mkdir(parents=True, exist_ok=True)
     final_path.parent.mkdir(parents=True, exist_ok=True)
@@ -32,6 +31,23 @@ def main() -> int:
     app_config = config.get(app_id, {})
     enable = app_config.get("enable", [])
     disable = app_config.get("disable", [])
+    # Reseam's official --abi flag is repeatable; order matters and follows
+    # the target device's ABI preference order. An empty list means no filtering.
+    abis = app_config.get("abis", ["arm64-v8a"])
+    supported_abis = {"arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86"}
+    if not isinstance(abis, list) or any(
+        not isinstance(abi, str) or abi not in supported_abis for abi in abis
+    ):
+        raise SystemExit(
+            f"Invalid 'abis' list for {app_id}: use ABI names such as "
+            "arm64-v8a, armeabi-v7a, armeabi, x86_64, x86, or []"
+        )
+    # APKMirror chooses one variant using the first preferred ABI. It may
+    # return a universal or multi-ABI bundle; Reseam then applies the full
+    # ordered ABI list to the downloaded APK/APKM/APKS input.
+    download_arch = abis[0] if abis else "all"
+    cache_arch = download_arch
+    package = app["package"]
     if not isinstance(enable, list) or not all(isinstance(x, str) and x.strip() for x in enable):
         raise SystemExit(f"Invalid 'enable' list for {app_id} in {config_path}")
     if not isinstance(disable, list) or not all(isinstance(x, str) and x.strip() for x in disable):
@@ -49,7 +65,7 @@ def main() -> int:
     # check: Reseam --dry-run does not inspect patch targets.
     for version in versions:
         safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
-        candidates = [cache / f"{package}-{safe}-{arch}.apkm", cache / f"{package}-{safe}-{arch}.apk"]
+        candidates = [cache / f"{package}-{safe}-{cache_arch}.apkm", cache / f"{package}-{safe}-{cache_arch}.apk"]
         existing = []
         for candidate in candidates:
             if not candidate.is_file() or candidate.stat().st_size < 4:
@@ -64,8 +80,8 @@ def main() -> int:
             except (zipfile.BadZipFile, OSError):
                 candidate.unlink(missing_ok=True)
         if not existing:
-            output = cache / f"{package}-{safe}-{arch}.apk"
-            dl = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "download", app["url"], str(version), str(output), arch, "nodpi"])
+            output = cache / f"{package}-{safe}-{cache_arch}.apk"
+            dl = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "download", app["url"], str(version), str(output), download_arch, "nodpi"])
             if dl.returncode:
                 print(f"APKMirror download failed for {version}: {dl.stderr}", file=sys.stderr)
                 continue
@@ -94,7 +110,9 @@ def main() -> int:
             trial = final_path.with_name(f".{final_path.stem}-{safe}.apks")
             trial.unlink(missing_ok=True)
             cmd = [reseam, "patch", str(apk), "--bundle", bundle, "--trust", trust_key,
-                   "--preset", preset, "--abi", arch, "--keystore", keystore, "--output", str(trial)]
+                   "--preset", preset, "--keystore", keystore, "--output", str(trial)]
+            for abi in abis:
+                cmd.extend(["--abi", abi])
             for patch in enable:
                 cmd.extend(["--enable", patch])
             for patch in disable:
@@ -105,7 +123,7 @@ def main() -> int:
                 print(f"SELECTED_APK={apk}")
                 print(f"SELECTED_VERSION={version}")
                 print(f"SELECTED_PACKAGE={package}")
-                print(f"SELECTED_ABI={arch}")
+                print(f"SELECTED_ABI={cache_arch}")
                 print(f"PATCHED_OUTPUT={final_path}")
                 return 0
             trial.unlink(missing_ok=True)
