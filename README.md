@@ -4,7 +4,7 @@
 
 <p align="center">
 <a href="https://github.com/ausypher/reseam-anddea/actions"><img src="https://img.shields.io/github/actions/workflow/status/ausypher/reseam-anddea/build-anddea.yml?branch=main&label=build&logo=githubactions" alt="Build status"></a>
-<a href="https://github.com/ausypher/reseam-anddea/releases"><img src="https://img.shields.io/github/v/release/ausypher/reseam-anddea?display_name=tag&label=последний%20релиз" alt="Последний релиз"></a>
+<a href="https://github.com/ausypher/reseam-anddea/releases"><img src="https://img.shields.io/github/v/release/ausypher/reseam-anddea?display_name=tag&label=latest%20release" alt="Latest release"></a>
 <a href="https://github.com/anddea/revanced-patches"><img src="https://img.shields.io/badge/патчи-Anddea-blueviolet" alt="Патчи Anddea"></a>
 <a href="https://github.com/Reseam/reseam"><img src="https://img.shields.io/badge/движок-Reseam-3978c6" alt="Reseam CLI"></a>
 </p>
