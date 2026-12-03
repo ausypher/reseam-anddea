@@ -1,6 +1,24 @@
 name: Build Anddea YouTube apps
 
 on:
+  workflow_call:
+    inputs:
+      app:
+        description: App to build
+        required: false
+        type: string
+        default: both
+      preset:
+        description: Reseam patch preset
+        required: false
+        type: string
+        default: recommended
+    secrets:
+      RESEAM_SIGNING_KEYSTORE_BASE64:
+        required: true
+      RESEAM_SIGNING_KEYSTORE_PASSWORD:
+        required: true
+
   workflow_dispatch:
     inputs:
       app:
@@ -14,8 +32,10 @@ on:
         type: choice
         default: recommended
         options: [recommended, all, none]
-  schedule:
-    - cron: "17 */6 * * *"
+
+concurrency:
+  group: anddea-build-${{ github.repository }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
