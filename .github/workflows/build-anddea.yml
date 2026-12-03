@@ -177,6 +177,7 @@ jobs:
           BUNDLE: ${{ steps.anddea.outputs.bundle }}
           TRUST: ${{ steps.anddea.outputs.trust }}
           PRESET: ${{ needs.plan.outputs.preset }}
+          ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
           KEYSTORE_PASSWORD: ${{ secrets.RESEAM_SIGNING_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
