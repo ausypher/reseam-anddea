@@ -50,7 +50,7 @@ The example names are illustrative; verify exact names/IDs in the current bundle
 
 ## Important
 
-- The output is an `.apks` archive. This can contain the base APK plus required split APKs; it is not two processor architectures. The build is restricted to `arm64-v8a`.
+- The output is a single signed `.apk` file. The workflow accepts single-file stock APK inputs and skips split packages (APKM/XAPK) rather than publishing an `.apks` archive. The build is restricted to `arm64-v8a`.
 - Keep the same PKCS#12 signing key for future updates, otherwise Android may refuse to install an update over the existing patched app.
 - GitHub Actions artifacts expire after 14 days. Timestamped Releases preserve build history; the rolling `latest` Release always points to the most recent successful publication.
 
