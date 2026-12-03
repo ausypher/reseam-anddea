@@ -1,12 +1,13 @@
 {
-  "_comment": "Per-app Reseam settings. 'recommended' remains the base preset; enable/disable are personal overrides and options stores patch.option values.",
+  "_comment": "Per-app settings. YouTube version is pinned to the target version you confirmed (21.39.525); no fallback to newer APKs. Options use the exact Reseam patch reference plus option key.",
   "youtube": {
+    "version": "21.39.525",
     "abis": ["arm64-v8a"],
     "enable": ["Translations for YouTube"],
     "disable": [],
     "options": {
-      "Custom branding for YouTube.appIcon": "mmt",
-      "Translations for YouTube.selectedTranslations": "ru-rRU"
+      "rvx-patches/app.morphe.patches.youtube.layout.branding.customBrandingPatch.appIcon": "mmt",
+      "rvx-patches/app.morphe.patches.youtube.layout.translations.translationsPatch.selectedTranslations": "ru-rRU"
     }
   },
   "music": {
