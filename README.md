@@ -3,7 +3,7 @@
 <p align="center"><img src="assets/reseam-anddea-banner.svg" alt="Reseam Anddea" width="100%"></p>
 
 <p align="center">
-<a href="https://github.com/ausypher/reseam-anddea/actions"><img src="https://camo.githubusercontent.com/2575669ec761283b0ec1356b5fd8a97a42ef235933302ccc691fbf2686a650b5/68747470733a2f2f696d672e736869656c64732e696f2f6769746875622f616374696f6e732f776f726b666c6f772f7374617475732f61757379706865722f72657365616d2d616e646465612f6275696c642d616e646465612e796d6c3f6272616e63683d6d61696e266c6162656c3dd181d0b1d0bed180d0bad0b0266c6f676f3d676974687562616374696f6e73" alt="Статус сборки"></a>
+<a href="https://github.com/ausypher/reseam-anddea/actions"><img src="https://img.shields.io/github/actions/workflow/status/ausypher/reseam-anddea/build-anddea.yml?branch=main&label=build&logo=githubactions" alt="Build status"></a>
 <a href="https://github.com/ausypher/reseam-anddea/releases"><img src="https://camo.githubusercontent.com/21a5431761d050c121149c198c8132960fe7fe79d36db1e3f574c9b43e1a22c6/68747470733a2f2f696d672e736869656c64732e696f2f6769746875622f762f72656c656173652f61757379706865722f72657365616d2d616e646465613f646973706c61795f6e616d653d746167266c6162656c3dd0bfd0bed181d0bbd0b5d0b4d0bdd0b8d0b9253230d180d0b5d0bbd0b8d0b7" alt="Последний релиз"></a>
 <a href="https://github.com/anddea/revanced-patches"><img src="https://img.shields.io/badge/патчи-Anddea-blueviolet" alt="Патчи Anddea"></a>
 <a href="https://github.com/Reseam/reseam"><img src="https://img.shields.io/badge/движок-Reseam-3978c6" alt="Reseam CLI"></a>
