@@ -123,7 +123,7 @@ def main() -> int:
                 print(f"SELECTED_APK={apk}")
                 print(f"SELECTED_VERSION={version}")
                 print(f"SELECTED_PACKAGE={package}")
-                print(f"SELECTED_ABI={cache_arch}")
+                print("SELECTED_ABIS=" + (",".join(abis) if abis else "all (unfiltered)"))
                 print(f"PATCHED_OUTPUT={final_path}")
                 return 0
             trial.unlink(missing_ok=True)
