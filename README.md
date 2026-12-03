@@ -1,39 +1,53 @@
 # Reseam Anddea
 
-GitHub Actions project for applying the signed Anddea Reseam bundle to Android APKs.
+<p align="center"><img src="assets/reseam-anddea-banner.svg" alt="Reseam Anddea — automated Android APK builder" width="100%"></p>
 
-## Build
+<p align="center">
+<a href="https://github.com/ausypher/reseam-anddea/actions"><img src="https://img.shields.io/github/actions/workflow/status/ausypher/reseam-anddea/build-anddea.yml?branch=main&label=build&logo=githubactions" alt="Build status"></a>
+<a href="https://github.com/ausypher/reseam-anddea/releases"><img src="https://img.shields.io/github/v/release/ausypher/reseam-anddea?display_name=tag&label=latest%20release" alt="Latest release"></a>
+<a href="https://img.shields.io/badge/patches-Anddea-blueviolet"><img src="https://img.shields.io/badge/patches-Anddea-blueviolet" alt="Anddea patches"></a>
+<a href="https://img.shields.io/badge/engine-Reseam-3978c6"><img src="https://img.shields.io/badge/engine-Reseam-3978c6" alt="Reseam CLI"></a>
+</p>
 
-- Downloads the latest stable Reseam CLI and the latest published signed Anddea bundle (dev or stable).
-- Acquires YouTube and YouTube Music APKs from APKMirror, tests real patch compatibility, and caches valid stock APKs.
-- Builds for the ABI list configured separately for YouTube and YouTube Music, using the configured signing key. YouTube uses the exact `version` pinned in `config/patches.json`; it will fail instead of silently choosing another version.
-- Uploads each successful build as an Actions artifact and publishes a timestamped release. The release channel is detected from the Anddea patch tag: `dev-*` releases are marked as pre-releases, while `stable-*` releases are regular releases. The rolling [Latest Anddea builds release](https://github.com/ausypher/reseam-anddea/releases/tag/latest) is also updated for compatibility; older timestamped releases remain available.
+<p align="center"><a href="README.md">🇬🇧 English</a> · <a href="README_RU.md">🇷🇺 Русский</a></p>
 
-Run it from **Actions → Build Anddea YouTube apps → Run workflow**. Choose YouTube, YouTube Music, or both, then select the base preset: `recommended`, `all`, or `none`.
+**Reseam Anddea** is a GitHub Actions-based builder for patching stock Android APKs of **YouTube** and **YouTube Music** with **Anddea patches**, powered by **Reseam CLI**.
 
-## Choose architectures
+It automates APK acquisition, patch configuration, patching, signing, and publishing while keeping settings for both apps independently configurable.
 
-Edit the `abis` array for each app in [config/patches.json](config/patches.json). The array is passed to Reseam as repeatable `--abi` flags, in the order listed:
+## Features
 
-- `["arm64-v8a"]` — 64-bit ARM only (recommended for most modern Android phones).
-- `["arm64-v8a", "armeabi-v7a"]` — prefer 64-bit ARM, fall back to 32-bit ARM if the input contains it.
-- `["armeabi-v7a"]` — 32-bit ARM.
-- `[]` — omit `--abi` and keep all ABIs available in the downloaded APK variant.
+- **YouTube and YouTube Music** — build either app or both.
+- **Reseam CLI** — downloads the latest stable CLI when a build starts.
+- **Anddea patches** — retrieves the published patch bundle and applies selected patches.
+- **Automated APK acquisition** — finds compatible stock APKs, validates them for patching, and caches valid downloads.
+- **Flexible configuration** — choose a base preset and customize patches, options, APK version, and Android ABIs.
+- **Signed APK output** — produces regular single-file **.apk** packages, not **.apks** archives.
+- **Automated publishing** — successful builds are uploaded as Actions artifacts and timestamped GitHub Releases. Release type follows the Anddea tag: **dev-*** becomes a pre-release and **stable-*** a regular release. The rolling **latest** release is also updated.
 
-Reseam documents `--abi` as repeatable and says the order must match the phone's ABI preference list. The device list can be checked with `adb shell getprop ro.product.cpu.abilist`. Native-code patches can edit `arm64-v8a` and `armeabi-v7a`; native-code patches may fail for other ABIs such as `x86_64`. APKMirror variant acquisition uses the first configured ABI, or its universal/multi-ABI variants when the list is empty.
+## Quick start
 
-## Choose your patches
+1. Open the repository's **Actions** tab.
+2. Select **Build Anddea YouTube apps** and click **Run workflow**.
+3. Choose **YouTube**, **YouTube Music**, or **both**.
+4. Select the base patch preset: **recommended**, **all**, or **none**.
+5. Run the workflow and download the APK from the successful run or its GitHub Release.
 
-Edit [config/patches.json](config/patches.json). You can set separate lists for YouTube and YouTube Music:
+## Configuration
 
-- `version`: optional exact APK version to build. If set, the workflow will not fall back to any other version.
-- `enable`: patches to add to the selected preset.
-- `disable`: patches to remove from the selected preset.
-- `options`: Reseam options keyed by the full `<bundle>/<patch-id>.<option-key>` reference, e.g. `rvx-patches/app.morphe.patches.youtube.layout.translations.translationsPatch.selectedTranslations`.
+Edit [config/patches.json](config/patches.json) to configure each app separately.
 
-Use the exact patch display name, ID, or full reference shown by the **Inspect Anddea Reseam bundle** workflow. Example:
+| Key | Description |
+| --- | --- |
+| **version** | Optional exact stock APK version. If set, the workflow will not silently fall back to another version. |
+| **enable** | Patches to add to the selected preset. |
+| **disable** | Patches to remove from the selected preset. |
+| **options** | Reseam patch options, keyed by the full patch-option reference. |
+| **abis** | Android CPU architectures to include in the output. |
 
-```json
+Example:
+
+~~~json
 {
   "youtube": {
     "enable": ["Hide player flyout"],
@@ -44,19 +58,54 @@ Use the exact patch display name, ID, or full reference shown by the **Inspect A
     "disable": []
   }
 }
-```
+~~~
 
-The example names are illustrative; verify exact names/IDs in the current bundle inspection output before using them. Changes to this file take effect on the next build.
+The patch names above are examples. Use the exact display name, patch ID, or full reference shown by the **Inspect Anddea Reseam bundle** workflow.
 
-## Important
+### Android architectures
 
-- The output is a single signed `.apk` file. The workflow accepts single-file stock APK inputs and skips split packages (APKM/XAPK) rather than publishing an `.apks` archive. The build is restricted to `arm64-v8a`.
-- Keep the same PKCS#12 signing key for future updates, otherwise Android may refuse to install an update over the existing patched app.
-- GitHub Actions artifacts expire after 14 days. Timestamped Releases preserve build history; the rolling `latest` Release always points to the most recent successful publication.
+The ABI list is passed to Reseam as repeatable **--abi** arguments, in the order listed.
 
-## Official sources
+- **arm64-v8a** — 64-bit ARM.
+- **arm64-v8a + armeabi-v7a** — 64-bit ARM first, then 32-bit ARM.
+- **armeabi-v7a** — 32-bit ARM.
+- An empty list — do not pass an ABI filter.
 
-- [Reseam CLI](https://github.com/Reseam/reseam)
-- [Reseam CLI patch documentation](https://reseam.app/docs/cli/patch/)
-- [Reseam Manager](https://reseam.app/download/)
-- [Anddea patches](https://github.com/anddea/revanced-patches)
+Check a connected Android device's ABI preference:
+
+~~~bash
+adb shell getprop ro.product.cpu.abilist
+~~~
+
+Some native-code patches support only selected architectures. APK acquisition also uses the configured ABI to find a compatible APK variant.
+
+## APK acquisition and inspiration
+
+This repository implements its **own APK acquisition workflow**. Its design was **inspired by ideas and approaches from [Vantage](https://github.com/pmaxhogan/vantage)**.
+
+Vantage is an inspiration and a project we want to acknowledge; it is **not a runtime dependency** of Reseam Anddea. The acquisition logic used by this builder is implemented in this repository.
+
+Special thanks to **[pmaxhogan](https://github.com/pmaxhogan)** for creating Vantage and for the inspiration.
+
+## Releases and output
+
+- Each successfully patched app produces one signed **.apk**.
+- The output is not packaged as **.apks**.
+- Timestamped releases preserve build history.
+- [The rolling latest release](https://github.com/ausypher/reseam-anddea/releases/tag/latest) points to the latest successful publication.
+- **dev-*** patch tags are published as pre-releases; **stable-*** tags are regular releases.
+
+> **Signing key:** keep using the same signing key for future builds. If the signing certificate changes, Android may refuse to install an update over the existing app.
+
+> **Actions artifacts:** workflow artifacts expire after 14 days. Use GitHub Releases for longer-term access to published builds.
+
+## Credits
+
+- **[Reseam](https://github.com/Reseam/reseam)** — CLI patching engine.
+- **[Anddea patches](https://github.com/anddea/revanced-patches)** — patch collection.
+- **[Vantage](https://github.com/pmaxhogan/vantage)** by **[pmaxhogan](https://github.com/pmaxhogan)** — inspiration for the APK acquisition approach.
+- **[Reseam CLI documentation](https://reseam.app/docs/cli/patch/)** — CLI reference.
+
+---
+
+<p align="center">Made with care for the Android modding community</p>
