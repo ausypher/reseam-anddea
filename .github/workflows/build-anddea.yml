@@ -69,7 +69,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
     strategy:
+      # Run selected apps one at a time; keep going after an app failure so the next app is attempted.
       fail-fast: false
+      max-parallel: 1
       matrix:
         app: ${{ fromJson(needs.plan.outputs.apps) }}
     runs-on: ubuntu-latest
@@ -252,7 +254,8 @@ jobs:
 
   publish-release:
     needs: build
-    if: always() && needs.build.result != 'cancelled'
+    # Do not publish a partial release if either selected app failed.
+    if: success()
     runs-on: ubuntu-latest
     steps:
       - name: Download all patched apps
