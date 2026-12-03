@@ -61,8 +61,22 @@ def main() -> int:
                 continue
             try:
                 downloaded = Path(json.loads(dl.stdout)["path"])
-                if downloaded.is_file() and downloaded.stat().st_size:
-                    existing = [downloaded]
+                if downloaded.is_file() and downloaded.stat().st_size >= 4:
+                    try:
+                        with zipfile.ZipFile(downloaded) as archive:
+                            names = archive.namelist()
+                            valid = archive.testzip() is None and (
+                                "AndroidManifest.xml" in names
+                                or any(name.endswith(".apk") for name in names)
+                            )
+                        if valid:
+                            existing = [downloaded]
+                        else:
+                            downloaded.unlink(missing_ok=True)
+                            print(f"Rejected invalid APK container from source: {downloaded}", file=sys.stderr)
+                    except (zipfile.BadZipFile, OSError):
+                        downloaded.unlink(missing_ok=True)
+                        print(f"Rejected non-ZIP download from source: {downloaded}", file=sys.stderr)
             except (ValueError, KeyError, TypeError):
                 continue
 
