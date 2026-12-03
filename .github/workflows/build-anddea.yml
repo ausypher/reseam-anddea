@@ -189,6 +189,7 @@ jobs:
           path: release
           merge-multiple: true
       - name: Publish rolling GitHub Release
+        if: hashFiles('release/*.apks') != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
