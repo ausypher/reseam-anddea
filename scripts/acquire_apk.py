@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Acquire and patch the newest APKMirror version accepted by Reseam."""
 from __future__ import annotations
-import json, re, subprocess, sys
+import json, re, subprocess, sys, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +39,20 @@ def main() -> int:
     for version in versions:
         safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
         candidates = [cache / f"{package}-{safe}-{arch}.apkm", cache / f"{package}-{safe}-{arch}.apk"]
-        existing = [p for p in candidates if p.is_file() and p.stat().st_size > 0]
+        # Reject partial downloads and HTML challenge pages in the stock APK cache.
+        existing = []
+        for candidate in candidates:
+            if not candidate.is_file() or candidate.stat().st_size < 4:
+                continue
+            try:
+                with zipfile.ZipFile(candidate) as archive:
+                    names = archive.namelist()
+                    if archive.testzip() is None and (
+                        'AndroidManifest.xml' in names or any(name.endswith('.apk') for name in names)
+                    ):
+                        existing.append(candidate)
+            except (zipfile.BadZipFile, OSError):
+                candidate.unlink(missing_ok=True)
         if not existing:
             output = cache / f"{package}-{safe}-{arch}.apk"
             dl = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "download", app["url"], str(version), str(output), arch, "nodpi"])
@@ -68,8 +81,7 @@ def main() -> int:
                 return 0
             trial.unlink(missing_ok=True)
             print(f"Reseam build failed for {version}; trying older APK. {patched.stderr[-1800:]}", file=sys.stderr)
-            if apk.parent == cache:
-                apk.unlink(missing_ok=True)
+            # Preserve the valid stock APK even when patching fails; a later run can reuse it.
     raise SystemExit(f"No APKMirror version could be patched for {package}")
 
 if __name__ == "__main__":
