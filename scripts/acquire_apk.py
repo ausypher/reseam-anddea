@@ -31,6 +31,7 @@ def main() -> int:
     app_config = config.get(app_id, {})
     enable = app_config.get("enable", [])
     disable = app_config.get("disable", [])
+    options = app_config.get("options", {})
     # Reseam's official --abi flag is repeatable; order matters and follows
     # the target device's ABI preference order. An empty list means no filtering.
     abis = app_config.get("abis", ["arm64-v8a"])
@@ -52,6 +53,11 @@ def main() -> int:
         raise SystemExit(f"Invalid 'enable' list for {app_id} in {config_path}")
     if not isinstance(disable, list) or not all(isinstance(x, str) and x.strip() for x in disable):
         raise SystemExit(f"Invalid 'disable' list for {app_id} in {config_path}")
+    if not isinstance(options, dict) or not all(
+        isinstance(key, str) and key.strip() and isinstance(value, str)
+        for key, value in options.items()
+    ):
+        raise SystemExit(f"Invalid 'options' object for {app_id} in {config_path}; use patch.option: value strings")
 
     meta = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "metadata", app["url"]])
     if meta.returncode:
@@ -117,6 +123,8 @@ def main() -> int:
                 cmd.extend(["--enable", patch])
             for patch in disable:
                 cmd.extend(["--disable", patch])
+            for option, value in options.items():
+                cmd.extend(["--option", f"{option}={value}"])
             patched = run(cmd)
             if patched.returncode == 0 and trial.is_file() and trial.stat().st_size:
                 trial.replace(final_path)
