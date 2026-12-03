@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Acquire and patch the newest APKMirror version accepted by Reseam."""
 from __future__ import annotations
-import json, re, subprocess, sys, zipfile
+import hashlib, json, os, re, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +12,83 @@ APPS = {
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, check=False, text=True, capture_output=True)
+
+def cache_asset_stem(package: str, version: str, arch: str) -> str:
+    safe = lambda value: re.sub(r"[^A-Za-z0-9._+-]", "-", value)
+    return f"stock__{safe(package)}__{safe(version)}__{safe(arch)}"
+
+
+def cache_download(package: str, version: str, arch: str, cache_dir: Path) -> Path | None:
+    """Restore the persistent morphe-bldr Stock APK Cache release."""
+    if not shutil.which("gh") or not os.getenv("GITHUB_REPOSITORY"):
+        return None
+    stem = cache_asset_stem(package, version, arch)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    for ext in ("apkm", "apk"):
+        asset = f"{stem}.{ext}"
+        checksum = f"{asset}.sha256"
+        result = run(["gh", "release", "download", "stock-cache",
+                      "--pattern", asset, "--pattern", checksum,
+                      "--dir", str(cache_dir)])
+        candidate = cache_dir / asset
+        checksum_file = cache_dir / checksum
+        if result.returncode or not candidate.is_file() or not checksum_file.is_file():
+            continue
+        verified = run(["sha256sum", "-c", checksum],)
+        # sha256sum must run in the directory containing the downloaded assets.
+        verified = subprocess.run(["sha256sum", "-c", checksum], cwd=cache_dir,
+                                  text=True, capture_output=True)
+        if verified.returncode:
+            candidate.unlink(missing_ok=True)
+            checksum_file.unlink(missing_ok=True)
+            continue
+        try:
+            with zipfile.ZipFile(candidate) as archive:
+                if archive.testzip() is not None:
+                    raise zipfile.BadZipFile("CRC check failed")
+                names = archive.namelist()
+                if ext == "apk" and "AndroidManifest.xml" not in names:
+                    raise zipfile.BadZipFile("not an APK")
+                if ext == "apkm" and not any(name.lower().endswith(".apk") for name in names):
+                    raise zipfile.BadZipFile("APKM has no APK splits")
+        except (zipfile.BadZipFile, OSError):
+            candidate.unlink(missing_ok=True)
+            checksum_file.unlink(missing_ok=True)
+            continue
+        print(f"Using cached stock APK: {package} {version} ({arch})", file=sys.stderr)
+        return candidate
+    return None
+
+
+def cache_upload(source: Path, package: str, version: str, arch: str) -> None:
+    """Store a validated original APK in the persistent stock-cache release."""
+    if not shutil.which("gh") or not os.getenv("GITHUB_REPOSITORY") or not source.is_file():
+        return
+    stem = cache_asset_stem(package, version, arch)
+    ext = "apkm" if source.suffix.lower() == ".apkm" else "apk"
+    asset = source.parent / f"{stem}.{ext}"
+    checksum = source.parent / f"{stem}.{ext}.sha256"
+    shutil.copy2(source, asset)
+    digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+    checksum.write_text(f"{digest}  {asset.name}\\n", encoding="utf-8")
+    view = run(["gh", "release", "view", "stock-cache"])
+    if view.returncode:
+        created = run(["gh", "release", "create", "stock-cache", "--draft",
+                       "--title", "Stock APK cache",
+                       "--notes", "Original APK cache keyed by package, version and architecture."])
+        if created.returncode:
+            print(f"Could not create stock-cache release: {created.stderr}", file=sys.stderr)
+            return
+    else:
+        run(["gh", "release", "edit", "stock-cache", "--draft"])
+    uploaded = run(["gh", "release", "upload", "stock-cache", str(asset), str(checksum), "--clobber"])
+    if uploaded.returncode:
+        print(f"Could not upload stock APK to cache: {uploaded.stderr}", file=sys.stderr)
+    else:
+        print(f"Cached stock APK: {package} {version} ({arch})", file=sys.stderr)
+    asset.unlink(missing_ok=True)
+    checksum.unlink(missing_ok=True)
+
 
 def main() -> int:
     if len(sys.argv) != 9:
@@ -93,6 +170,10 @@ def main() -> int:
             except (zipfile.BadZipFile, OSError):
                 candidate.unlink(missing_ok=True)
         if not existing:
+            cached = cache_download(package, str(version), cache_arch, cache)
+            if cached:
+                existing = [cached]
+        if not existing:
             output = cache / f"{package}-{safe}-{cache_arch}.apk"
             dl = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "download", app["url"], str(version), str(output), download_arch, "nodpi"])
             if dl.returncode:
@@ -120,6 +201,8 @@ def main() -> int:
                 continue
 
         for apk in existing:
+            # A cache hit is already persistent. A newly downloaded source APK
+            # is cached only after Reseam successfully accepts and patches it.
             trial = final_path.with_name(f".{final_path.stem}-{safe}.apks")
             trial.unlink(missing_ok=True)
             cmd = [reseam, "patch", str(apk), "--bundle", bundle, "--trust", trust_key,
@@ -135,6 +218,10 @@ def main() -> int:
             patched = run(cmd)
             if patched.returncode == 0 and trial.is_file() and trial.stat().st_size:
                 trial.replace(final_path)
+                if apk.parent == cache and apk.name.startswith("stock__"):
+                    pass
+                else:
+                    cache_upload(apk, package, str(version), cache_arch)
                 print(f"SELECTED_APK={apk}")
                 print(f"SELECTED_VERSION={version}")
                 print(f"SELECTED_PACKAGE={package}")
