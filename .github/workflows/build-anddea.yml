@@ -67,6 +67,15 @@ jobs:
       - name: Install APK scraper dependencies
         run: python -m pip install -r requirements.txt
 
+      - name: Install Android build tools for stock APK verification
+        uses: android-actions/setup-android@v3
+      - name: Install apksigner
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
       - name: Start APKMirror Cloudflare solver
         shell: bash
         run: |
