@@ -7,19 +7,13 @@ on:
         description: App to build
         required: true
         type: choice
-        options:
-          - both
-          - youtube
-          - music
+        options: [both, youtube, music]
       preset:
         description: Reseam patch preset
         required: true
         type: choice
         default: recommended
-        options:
-          - recommended
-          - all
-          - none
+        options: [recommended, all, none]
   schedule:
     - cron: "17 */6 * * *"
 
@@ -38,7 +32,6 @@ jobs:
         env:
           REQUESTED_APP: ${{ inputs.app || 'both' }}
           REQUESTED_PRESET: ${{ inputs.preset || 'recommended' }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           case "$REQUESTED_APP" in
@@ -57,23 +50,19 @@ jobs:
       matrix:
         app: ${{ fromJson(needs.plan.outputs.apps) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-
-      - name: Install scraper dependencies
+      - name: Install APK scraper dependencies
         run: python -m pip install -r requirements.txt
-
       - name: Set up latest Reseam CLI
         uses: ./.github/actions/setup-reseam
 
@@ -114,64 +103,51 @@ jobs:
           restore-keys: |
             stock-apk-${{ runner.os }}-${{ matrix.app }}-arm64-v8a-
 
-      - name: Find newest APK compatible with Anddea patches
-        id: apk
-        shell: bash
-        env:
-          APP_ID: ${{ matrix.app }}
-          BUNDLE: ${{ steps.anddea.outputs.bundle }}
-          TRUST: ${{ steps.anddea.outputs.trust }}
-        run: |
-          set -euo pipefail
-          mkdir -p .cache/apk
-          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" .cache/apk | tee build-apk-selection.txt
-          apk="$(sed -n 's/^SELECTED_APK=//p' build-apk-selection.txt | tail -1)"
-          version="$(sed -n 's/^SELECTED_VERSION=//p' build-apk-selection.txt | tail -1)"
-          test -s "$apk"
-          echo "path=$apk" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Restore new signing keystore
+      - name: Restore NEW signing keystore
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.RESEAM_SIGNING_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           if [[ -z "$KEYSTORE_B64" ]]; then
-            echo "::error::Add the NEW signing key as repository secret RESEAM_SIGNING_KEYSTORE_BASE64 (PKCS#12 base64)."
+            echo "::error::Set the NEW key as RESEAM_SIGNING_KEYSTORE_BASE64 (base64 PKCS#12)."
             exit 1
           fi
-          mkdir -p build/signing
+          mkdir -p build/signing dist
           printf '%s' "$KEYSTORE_B64" | base64 --decode > build/signing/reseam-signing.p12
           test -s build/signing/reseam-signing.p12
 
-      - name: Patch with Reseam and sign
+      - name: Find newest APK that Reseam can actually patch
+        id: build
         shell: bash
         env:
-          APK: ${{ steps.apk.outputs.path }}
+          APP_ID: ${{ matrix.app }}
           BUNDLE: ${{ steps.anddea.outputs.bundle }}
           TRUST: ${{ steps.anddea.outputs.trust }}
           PRESET: ${{ needs.plan.outputs.preset }}
           KEYSTORE_PASSWORD: ${{ secrets.RESEAM_SIGNING_KEYSTORE_PASSWORD }}
-          APP_ID: ${{ matrix.app }}
-          ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          output="dist/${APP_ID}-anddea.apks"
           export RESEAM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
-          "$RESEAM_BIN" patch "$APK" \
-            --bundle "$BUNDLE" --trust "$TRUST" \
-            --preset "$PRESET" \
-            --keystore build/signing/reseam-signing.p12 \
-            --output "$output"
+          output="dist/${APP_ID}-anddea.apks"
+          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
           test -s "$output"
+          version="$(sed -n 's/^SELECTED_VERSION=//p' build-apk-selection.txt | tail -1)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Write build summary
+        shell: bash
+        env:
+          APP_ID: ${{ matrix.app }}
+          VERSION: ${{ steps.build.outputs.version }}
+          ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
+        run: |
           {
             echo "## ${APP_ID} build"
-            echo "- Stock version: ${{ steps.apk.outputs.version }}"
-            echo "- Anddea bundle: $ANDDEA_TAG"
+            echo "- Stock version: ${VERSION}"
+            echo "- Anddea bundle: ${ANDDEA_TAG}"
             echo "- Reseam CLI: $("$RESEAM_BIN" --version)"
-            echo "- Output: $output"
+            echo "- Output: dist/${APP_ID}-anddea.apks"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload patched app
@@ -181,7 +157,6 @@ jobs:
           path: dist/*.apks
           if-no-files-found: error
           retention-days: 14
-
       - name: Remove signing material
         if: always()
         run: rm -rf build/signing
