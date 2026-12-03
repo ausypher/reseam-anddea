@@ -1,17 +1,73 @@
 #!/usr/bin/env python3
 """Acquire and patch the newest APKMirror version accepted by Reseam."""
 from __future__ import annotations
-import hashlib, json, os, re, shutil, subprocess, sys, zipfile
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = {
-    "youtube": {"package": "com.google.android.youtube", "url": "https://www.apkmirror.com/apk/google-inc/youtube", "uptodown": "https://youtube.en.uptodown.com/android", "github": "https://github.com/dj-tanjid/AppRepo/releases/tag/com.google.android.youtube"},
+    "youtube": {"package": "com.google.android.youtube", "url": "https://www.apkmirror.com/apk/google-inc/youtube", "uptodown": "https://youtube.en.uptodown.com/android"},
     "music": {"package": "com.google.android.apps.youtube.music", "url": "https://www.apkmirror.com/apk/google-inc/youtube-music", "uptodown": "https://youtube-music.en.uptodown.com/android"},
 }
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, check=False, text=True, capture_output=True)
+
+def apksigner_path() -> str | None:
+    candidates = [shutil.which("apksigner")]
+    for root in (os.getenv("ANDROID_HOME"), os.getenv("ANDROID_SDK_ROOT")):
+        if root:
+            build_tools = Path(root) / "build-tools"
+            if build_tools.is_dir():
+                candidates.extend(str(p / "apksigner") for p in sorted(build_tools.iterdir(), reverse=True))
+    return next((p for p in candidates if p and Path(p).is_file()), None)
+
+
+def verify_stock_signature(path: Path, package: str) -> bool:
+    """Require the trusted Google signing certificate from sig.txt."""
+    sig_file = ROOT / "sig.txt"
+    expected = {}
+    if sig_file.is_file():
+        for line in sig_file.read_text(encoding="utf-8").splitlines():
+            fields = line.split()
+            if len(fields) == 2:
+                expected[fields[1]] = fields[0].lower()
+    trusted = expected.get(package)
+    signer = apksigner_path()
+    if not trusted or not signer:
+        print(f"Cannot verify stock APK signer for {package}: trusted digest or apksigner missing", file=sys.stderr)
+        return False
+
+    def verify_one(apk: Path) -> bool:
+        result = run([signer, "verify", "--print-certs", str(apk)])
+        if result.returncode:
+            print(f"APK signature verification failed: {result.stderr[-800:]}", file=sys.stderr)
+            return False
+        digests = re.findall(r"certificate SHA-256 digest:\\s*([0-9a-fA-F:]+)", result.stdout + result.stderr, re.I)
+        return trusted in {d.replace(":", "").lower() for d in digests}
+
+    if path.suffix.lower() == ".apk":
+        return verify_one(path)
+    if path.suffix.lower() not in (".apkm", ".xapk", ".zip"):
+        return False
+    try:
+        with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory() as temp:
+            names = [n for n in archive.namelist() if n.lower().endswith(".apk")]
+            if not names or len(names) != len(set(names)):
+                return False
+            base_seen = False
+            for index, name in enumerate(names):
+                extracted = Path(temp) / f"split-{index}.apk"
+                extracted.write_bytes(archive.read(name))
+                if not verify_one(extracted):
+                    print(f"Untrusted split signer: {name}", file=sys.stderr)
+                    return False
+                if Path(name).name.lower() in ("base.apk", "base-master.apk"):
+                    base_seen = True
+            return base_seen or len(names) == 1
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return False
+
 
 def cache_asset_stem(package: str, version: str, arch: str) -> str:
     safe = lambda value: re.sub(r"[^A-Za-z0-9._+-]", "-", value)
@@ -55,6 +111,11 @@ def cache_download(package: str, version: str, arch: str, cache_dir: Path) -> Pa
                 if ext == "apkm" and not any(name.lower().endswith(".apk") for name in names):
                     raise zipfile.BadZipFile("APKM has no APK splits")
         except (zipfile.BadZipFile, OSError):
+            candidate.unlink(missing_ok=True)
+            checksum_file.unlink(missing_ok=True)
+            continue
+        if not verify_stock_signature(candidate, package):
+            print(f"Rejected cached APK with untrusted signer: {asset}", file=sys.stderr)
             candidate.unlink(missing_ok=True)
             checksum_file.unlink(missing_ok=True)
             continue
@@ -317,12 +378,16 @@ def main() -> int:
         raise SystemExit(f"Invalid 'options' object for {app_id} in {config_path}; use patch.option: value strings")
 
     meta = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "metadata", app["url"]])
-    if meta.returncode:
-        print(meta.stderr, file=sys.stderr)
-        raise SystemExit("Could not read APKMirror version list")
-    versions = json.loads(meta.stdout).get("versions", []) if meta.returncode == 0 else []
+    versions = []
+    if meta.returncode == 0:
+        try:
+            versions = json.loads(meta.stdout).get("versions", [])
+        except (ValueError, AttributeError):
+            versions = []
+    else:
+        print(f"APKMirror metadata unavailable; trying configured fallback: {meta.stderr[-1000:]}", file=sys.stderr)
     if not versions and not pinned_version:
-        print(f"APKMirror version discovery failed: {meta.stderr[-1000:]}", file=sys.stderr)
+        print("APKMirror version discovery failed; checking Uptodown version list", file=sys.stderr)
         versions = uptodown_versions(app["uptodown"])
     if pinned_version:
         # APKMirror's uploads index can omit older releases even though its
@@ -363,10 +428,6 @@ def main() -> int:
                 ("APKMirror", lambda: download_apkmirror(app["url"], str(version), output, download_arch)),
                 ("Uptodown", lambda: download_uptodown(app["uptodown"], str(version), output, download_arch)),
             ]
-            if app.get("github"):
-                source_attempts.append(("GitHub Releases", lambda: download_github_release(
-                    app["github"], package, str(version), output, download_arch
-                )))
             for source_name, fetch in source_attempts:
                 print(f"Trying {source_name} for {package} {version} ({download_arch})", file=sys.stderr)
                 downloaded_path = fetch()
@@ -378,7 +439,7 @@ def main() -> int:
                                 "AndroidManifest.xml" in names
                                 or any(name.lower().endswith(".apk") for name in names)
                             )
-                        if valid:
+                        if valid and verify_stock_signature(downloaded_path, package):
                             existing = [downloaded_path]
                             break
                     except (zipfile.BadZipFile, OSError):
@@ -417,7 +478,7 @@ def main() -> int:
                 return 0
             trial.unlink(missing_ok=True)
             print(f"Reseam build failed for {version}; trying older APK. {patched.stderr[-1800:]}", file=sys.stderr)
-    raise SystemExit(f"No APKMirror version could be patched for {package}")
+    raise SystemExit(f"No verified APK from configured sources could be patched for {package}")
 
 if __name__ == "__main__":
     raise SystemExit(main())
