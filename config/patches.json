@@ -12,8 +12,17 @@
   },
   "music": {
     "abis": ["arm64-v8a"],
-    "enable": [],
+    "enable": [
+      "Translations for YouTube Music",
+      "Custom branding for YouTube Music",
+      "Disable music video in album",
+      "Apple Music animated artwork"
+    ],
     "disable": [],
-    "options": {}
+    "options": {
+      "rvx-patches/app.morphe.patches.music.layout.branding.customBrandingPatch.appIcon": "mmt",
+      "rvx-patches/app.morphe.patches.music.layout.translations.translationsPatch.selectedTranslations": "ru-rRU",
+      "rvx-patches/app.morphe.patches.music.layout.translations.translationsPatch.selectedStringResources": "ru"
+    }
   }
 }
