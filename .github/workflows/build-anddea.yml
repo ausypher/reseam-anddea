@@ -181,6 +181,7 @@ jobs:
 
   publish-release:
     needs: build
+    if: always() && needs.build.result != 'cancelled'
     runs-on: ubuntu-latest
     steps:
       - name: Download all patched apps
