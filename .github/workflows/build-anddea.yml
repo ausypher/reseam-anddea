@@ -185,7 +185,7 @@ jobs:
           set -euo pipefail
           export RESEAM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
           output="dist/${APP_ID}-anddea.apk"
-          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
+          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
           test -s "$output"
           version="$(sed -n 's/^SELECTED_VERSION=//p' build-apk-selection.txt | tail -1)"
           abis="$(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)"
