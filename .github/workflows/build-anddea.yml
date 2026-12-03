@@ -223,11 +223,13 @@ jobs:
           APP_ID: ${{ matrix.app }}
           VERSION: ${{ steps.build.outputs.version }}
           ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
+          OUTPUT_NAME: ${{ steps.build.outputs.filename }}
         run: |
           set -euo pipefail
           jq -n \
             --arg app "$APP_ID" \
             --arg version "$VERSION" \
+            --arg filename "$OUTPUT_NAME" \
             --arg bundle_tag "$ANDDEA_TAG" \
             --arg abis "$(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)" \
             --arg cli_version "$("$RESEAM_BIN" --version)" \
