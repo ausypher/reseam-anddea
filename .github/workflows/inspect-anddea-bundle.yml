@@ -1,0 +1,118 @@
+name: Inspect latest Anddea bundle
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/inspect-anddea-bundle.yml"
+      - ".github/actions/setup-reseam/**"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up latest Reseam CLI
+        uses: ./.github/actions/setup-reseam
+
+      - name: Download latest Anddea Reseam release
+        id: bundle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          releases="$(curl --fail --location --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/anddea/revanced-patches/releases?per_page=50)"
+
+          release="$(jq -cer '[.[] | select(.draft == false) | select(any(.assets[]?; .name == "rvx-patches.reseam"))] | first' <<< "$releases")"
+          tag="$(jq -er '.tag_name' <<< "$release")"
+
+          asset="$(jq -cer '.assets[] | select(.name == "rvx-patches.reseam")' <<< "$release")"
+          bundle_url="$(jq -er '.browser_download_url' <<< "$asset")"
+          bundle_digest="$(jq -er '.digest | sub("^sha256:"; "")' <<< "$asset")"
+
+          index_asset="$(jq -cer '.assets[] | select(.name == "patches.json")' <<< "$release")"
+          index_url="$(jq -er '.browser_download_url' <<< "$index_asset")"
+          index_digest="$(jq -er '.digest | sub("^sha256:"; "")' <<< "$index_asset")"
+
+          mkdir -p build/anddea
+          curl --fail --location --silent --show-error "$bundle_url" -o build/anddea/rvx-patches.reseam
+          curl --fail --location --silent --show-error "$index_url" -o build/anddea/patches.json
+
+          echo "$bundle_digest  build/anddea/rvx-patches.reseam" | sha256sum --check -
+          echo "$index_digest  build/anddea/patches.json" | sha256sum --check -
+
+          # The bundle's embedded Ed25519 key must match the public key
+          # published in Anddea's release index. Do not silently trust a mismatch.
+          unzip -p build/anddea/rvx-patches.reseam manifest.pubkey > build/anddea/manifest.pubkey
+          key_size="$(wc -c < build/anddea/manifest.pubkey | tr -d ' ')"
+          if [[ "$key_size" == "32" ]]; then
+            signer="$(xxd -p -c 256 build/anddea/manifest.pubkey | tr -d '\n')"
+          else
+            signer="$(tr -d '\r\n ' < build/anddea/manifest.pubkey)"
+          fi
+          signer="$(printf '%s' "$signer" | tr 'A-F' 'a-f')"
+          if [[ ! "$signer" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Unexpected manifest.pubkey format ($key_size bytes)"
+            exit 1
+          fi
+
+          index_signer="$(jq -r '.. | objects | to_entries[]? | select(.key == "public_key" or .key == "publicKey") | .value | select(type == "string")' build/anddea/patches.json | tr 'A-F' 'a-f' | grep -Fxi "$signer" | head -n1 || true)"
+          if [[ "$index_signer" != "$signer" ]]; then
+            echo "::error::Bundle signer does not match a public key in Anddea patches.json"
+            exit 1
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "signer=$signer" >> "$GITHUB_OUTPUT"
+          echo "Anddea release: $tag"
+          echo "Bundle signer (matched against patches.json): $signer"
+          echo "Bundle size: $(du -h build/anddea/rvx-patches.reseam | cut -f1)"
+
+      - name: Inspect signed bundle metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RESEAM_BIN" bundle list build/anddea/rvx-patches.reseam
+
+      - name: Upload inspected bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: anddea-reseam-bundle-${{ steps.bundle.outputs.tag }}
+          path: |
+            build/anddea/rvx-patches.reseam
+            build/anddea/patches.json
+          retention-days: 3
+
+      - name: Write summary
+        shell: bash
+        env:
+          TAG: ${{ steps.bundle.outputs.tag }}
+          SIGNER: ${{ steps.bundle.outputs.signer }}
+        run: |
+          {
+            echo "## Anddea Reseam bundle"
+            echo
+            echo "- Release: `$TAG`"
+            echo "- Bundle signer: `$SIGNER`"
+            echo "- Both release assets passed SHA-256 checks."
+            echo "- Bundle signer matches the key in Anddea's patches.json."
+            echo
+            echo "The bundle is inspected without trusting or executing its patches. Confirm the signer before enabling patch listing/builds."
+          } >> "$GITHUB_STEP_SUMMARY"
