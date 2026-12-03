@@ -43,7 +43,7 @@ def verify_stock_signature(path: Path, package: str) -> bool:
         if result.returncode:
             print(f"APK signature verification failed: {result.stderr[-800:]}", file=sys.stderr)
             return False
-        digests = re.findall(r"certificate SHA-256 digest:\\s*([0-9a-fA-F:]+)", result.stdout + result.stderr, re.I)
+        digests = re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", result.stdout + result.stderr, re.I)
         return trusted in {d.replace(":", "").lower() for d in digests}
 
     if path.suffix.lower() == ".apk":
@@ -416,6 +416,9 @@ def main() -> int:
                         existing.append(candidate)
             except (zipfile.BadZipFile, OSError):
                 candidate.unlink(missing_ok=True)
+        # Treat the runner-local Actions cache exactly like the persistent
+        # release cache: never trust a file merely because its path exists.
+        existing = [candidate for candidate in existing if verify_stock_signature(candidate, package)]
         if not existing:
             cached = cache_download(package, str(version), cache_arch, cache)
             if cached:
