@@ -63,6 +63,25 @@ jobs:
           cache: pip
       - name: Install APK scraper dependencies
         run: python -m pip install -r requirements.txt
+
+      # The APKMirror scraper expects the same /cookies API used by morphe-bldr.
+      # Start the matching upstream service; otherwise it silently retries against
+      # an unavailable localhost:8000 endpoint and cannot list APK versions.
+      - name: Start APKMirror Cloudflare solver
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name apkmirror-cf-solver -p 8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest
+          for i in {1..30}; do
+            if curl -fsS http://localhost:8000/docs >/dev/null 2>&1; then
+              echo "Cloudflare solver is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Cloudflare solver did not become ready"
+          docker logs apkmirror-cf-solver || true
+          exit 1
       - name: Set up latest Reseam CLI
         uses: ./.github/actions/setup-reseam
 
