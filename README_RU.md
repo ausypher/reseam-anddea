@@ -189,3 +189,7 @@ Workflow получает список доступных версий прил�
 - [Reseam](https://github.com/Reseam/reseam) — CLI для патчинга.
 - [Anddea](https://github.com/anddea/revanced-patches) — набор патчей.
 - [Vantage](https://github.com/pmaxhogan/vantage) — спасибо за способ получения APK.
+
+## Лицензия
+
+Проект распространяется бесплатно на условиях **GNU General Public License v3.0 (GPL-3.0)**. Полный текст лицензии: [LICENSE](LICENSE).
