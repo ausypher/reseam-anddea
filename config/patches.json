@@ -1,5 +1,5 @@
 {
-  "_comment": "Per-app settings. YouTube version is pinned to the target version you confirmed (21.39.525); no fallback to newer APKs. Options use the exact Reseam patch reference plus option key.",
+  "_comment": "Per-app settings. YouTube version is pinned to the target version you confirmed (21.39.525); no fallback to newer APKs. selectedStringResources uses Android resource locale codes (ru), not translation bundle locale codes (ru-rRU).",
   "youtube": {
     "version": "21.39.525",
     "abis": ["arm64-v8a"],
@@ -7,7 +7,7 @@
     "disable": [],
     "options": {
       "rvx-patches/app.morphe.patches.youtube.layout.branding.customBrandingPatch.appIcon": "mmt",
-      "rvx-patches/app.morphe.patches.youtube.layout.translations.translationsPatch.selectedStringResources": "ru-rRU"
+      "rvx-patches/app.morphe.patches.youtube.layout.translations.translationsPatch.selectedStringResources": "ru"
     }
   },
   "music": {
@@ -21,7 +21,6 @@
     "disable": [],
     "options": {
       "rvx-patches/app.morphe.patches.music.layout.branding.customBrandingPatch.appIcon": "mmt",
-      "rvx-patches/app.morphe.patches.music.layout.translations.translationsPatch.selectedTranslations": "ru-rRU",
       "rvx-patches/app.morphe.patches.music.layout.translations.translationsPatch.selectedStringResources": "ru"
     }
   }
