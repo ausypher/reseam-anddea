@@ -124,7 +124,7 @@ def download_uptodown(url: str, version: str, output: Path, arch: str) -> Path |
         detail = soup.select_one("#detail-app-name[data-code]")
         data_code = detail.get("data-code") if detail else None
         if not data_code:
-            match = re.search(r'data-code=["\\'](\\d+)["\\']', page.text)
+            match = re.search(r"""data-code=["'](\\d+)["']""", page.text)
             data_code = match.group(1) if match else None
         if not data_code:
             raise RuntimeError("Uptodown data-code not found")
