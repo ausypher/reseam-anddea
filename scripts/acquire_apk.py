@@ -455,10 +455,15 @@ def main() -> int:
                     print(f"Rejected invalid archive from {source_name}", file=sys.stderr)
 
 
+        # Publish one installable APK only; never silently package split inputs as APKS.
+        existing.sort(key=lambda candidate: (candidate.suffix.lower() != ".apk", candidate.name))
         for apk in existing:
+            if apk.suffix.lower() != ".apk":
+                print(f"Skipping split package {apk.name}: this workflow publishes single APK files only", file=sys.stderr)
+                continue
             # A cache hit is already persistent. A newly downloaded source APK
             # is cached only after Reseam successfully accepts and patches it.
-            trial = final_path.with_name(f".{final_path.stem}-{safe}.apks")
+            trial = final_path.with_name(f".{final_path.stem}-{safe}.apk")
             trial.unlink(missing_ok=True)
             cmd = [reseam, "patch", str(apk), "--bundle", bundle, "--trust", trust_key,
                    "--preset", preset, "--keystore", keystore, "--output", str(trial)]
