@@ -1,0 +1,56 @@
+name: Setup Reseam CLI
+description: Download and verify the pinned official Reseam CLI release.
+
+inputs:
+  version:
+    description: Official Reseam CLI release version
+    required: false
+    default: "1.3.1"
+
+outputs:
+  path:
+    description: Absolute path to the verified Reseam CLI binary
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download and verify Reseam CLI
+      id: install
+      shell: bash
+      env:
+        RESEAM_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        case "$RESEAM_VERSION" in
+          "1.3.1")
+            expected_sha256="e2e7872d158aa93957207efb28bfd1fa99d276f016d4bface654b6b01e0b1c2d"
+            ;;
+          *)
+            echo "::error::No pinned SHA-256 is configured for Reseam CLI v$RESEAM_VERSION"
+            exit 1
+            ;;
+        esac
+
+        install_dir="$RUNNER_TEMP/reseam"
+        mkdir -p "$install_dir"
+        binary="$install_dir/reseam"
+
+        curl --fail --location --silent --show-error \
+          "https://github.com/Reseam/reseam/releases/download/v$RESEAM_VERSION/reseam-linux-x64" \
+          --output "$binary"
+
+        actual_sha256="$(sha256sum "$binary" | cut -d ' ' -f 1)"
+        if [[ "$actual_sha256" != "$expected_sha256" ]]; then
+          echo "::error::Reseam CLI checksum mismatch"
+          echo "Expected: $expected_sha256"
+          echo "Actual:   $actual_sha256"
+          exit 1
+        fi
+
+        chmod +x "$binary"
+        echo "path=$binary" >> "$GITHUB_OUTPUT"
+        echo "RESEAM_BIN=$binary" >> "$GITHUB_ENV"
+
+        "$binary" --version
