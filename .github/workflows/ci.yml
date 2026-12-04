@@ -3,8 +3,8 @@ name: Check Anddea patch updates
 on:
   workflow_dispatch:
   schedule:
-    # Check every 3 hours, as in morphe-bldr.
-    - cron: "0 0-23/3 * * *"
+    # Check every 3 hours, offset from the start of the hour to reduce schedule delays.
+    - cron: "17 0-23/3 * * *"
 
 permissions:
   contents: read
