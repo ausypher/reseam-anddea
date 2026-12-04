@@ -1,6 +1,12 @@
 name: Check Anddea patch updates
 on:
   workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Run the build even if the Anddea patch version did not change"
+        required: true
+        type: boolean
+        default: false
   schedule:
     - cron: "23 0,3,6,9,12,15,18,21 * * *"
 
@@ -26,6 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_BUILD: ${{ inputs.force_build || false }}
         run: |
           set -euo pipefail
 
@@ -36,6 +43,12 @@ jobs:
           patch_tag="$(jq -er '.tag_name' <<< "$latest")"
           echo "Latest Anddea patches: $patch_tag"
           echo "patch_tag=$patch_tag" >> "$GITHUB_OUTPUT"
+
+          if [[ "$FORCE_BUILD" == "true" ]]; then
+            echo "Force build requested; skipping version comparison."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           # Compare against the patch tag recorded in the latest versioned
           # release of this repository. The rolling 'latest' release is ignored.
