@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   schedule:
     # Check every 3 hours, offset from the start of the hour to reduce schedule delays.
-    - cron: "17 0-23/3 * * *"
+    - cron: "23 0-23/3 * * *"
 
 permissions:
   contents: read
