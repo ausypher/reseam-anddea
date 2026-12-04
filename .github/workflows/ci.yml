@@ -2,7 +2,7 @@ name: Check Anddea patch updates
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 0-23/3 * * *"
+    - cron: "23 0,3,6,9,12,15,18,21 * * *"
 
 jobs:
   check:
