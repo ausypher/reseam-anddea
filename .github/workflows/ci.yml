@@ -1,26 +1,23 @@
 name: Check Anddea patch updates
-
 on:
   workflow_dispatch:
   schedule:
-    # Check every 3 hours, offset from the start of the hour to reduce schedule delays.
-    - cron: "23 0-23/3 * * *"
-
-permissions:
-  contents: read
+    - cron: "0 0-23/3 * * *"
 
 jobs:
   check:
+    permissions: write-all
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       patch_tag: ${{ steps.check.outputs.patch_tag }}
     steps:
-      - name: Check latest Anddea patch release
+      - name: Should build?
         id: check
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -59,10 +56,9 @@ jobs:
           fi
 
   build:
+    permissions: write-all
     needs: check
-    if: needs.check.outputs.should_build == 'true'
-    permissions:
-      contents: write
+    if: ${{ needs.check.outputs.should_build == 'true' }}
     uses: ./.github/workflows/build-anddea.yml
     with:
       app: both
