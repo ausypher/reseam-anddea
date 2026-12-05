@@ -125,7 +125,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release="$(curl -fsSL https://api.github.com/repos/anddea/revanced-patches/releases/latest)"
+          # GH_TOKEN is provided by the job environment; use authenticated GitHub API access.
+          release="$(gh api repos/anddea/revanced-patches/releases/latest)"
           tag="$(jq -er '.tag_name' <<< "$release")"
           bundle_asset="$(jq -cer '.assets[] | select(.name == "rvx-patches.reseam")' <<< "$release")"
           index_asset="$(jq -cer '.assets[] | select(.name == "patches.json")' <<< "$release")"
