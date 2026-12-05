@@ -31,7 +31,6 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FORCE_BUILD: ${{ inputs.force_build || false }}
         run: |
           set -euo pipefail
@@ -42,11 +41,13 @@ jobs:
             exit 0
           fi
 
-          latest="$(curl -fsSL \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/anddea/revanced-patches/releases/latest)"
-
-          patch_tag="$(jq -er '.tag_name' <<< "$latest")"
+          # Use the authenticated GitHub CLI instead of an anonymous curl request.
+          # This avoids the unauthenticated API rate limit that caused HTTP 403.
+          patch_tag="$(gh api repos/anddea/revanced-patches/releases/latest --jq '.tag_name')"
+          if [[ -z "$patch_tag" || "$patch_tag" == "null" ]]; then
+            echo "::error::Could not read the latest Anddea patch release tag."
+            exit 1
+          fi
           echo "Latest Anddea patches: $patch_tag"
           echo "patch_tag=$patch_tag" >> "$GITHUB_OUTPUT"
 
