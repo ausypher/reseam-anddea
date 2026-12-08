@@ -56,7 +56,7 @@ class APKMirrorScraper(BaseScraper):
             if not parts:
                 continue
             v = parts[-1]
-            if not re.fullmatch(r"\\d+(?:\\.\\d+)+", v):
+            if not re.fullmatch(r"\d+(?:\.\d+)+", v):
                 continue
             self._release_urls[v] = urljoin("https://www.apkmirror.com", href)
             versions.append(v)
@@ -75,11 +75,18 @@ class APKMirrorScraper(BaseScraper):
             search_html = self.net.get(f"{url.rstrip('/')}/?s={clean_ver}")
             soup = parse_html(search_html)
             for a in soup.select("a.fontBlack[href*='-release/']"):
-                text = a.get_text()
-                if (version in text or clean_ver in text) and f"/{self._category}/" in str(a.get("href") or ""):
-                    if "secondary" in text.lower() and "secondary" not in version.lower():
-                        continue
-                    release_url = urljoin("https://www.apkmirror.com", str(a["href"]))
+                text = a.get_text(" ", strip=True)
+                href = str(a.get("href") or "")
+                variant_text = f"{text} {href}".lower()
+                if any(tag in variant_text for tag in ("extended", "secondary", "beta", "alpha", "lite")):
+                    continue
+                # Match a standalone version token, not a substring inside a variant label.
+                version_match = re.search(
+                    rf"(?<![0-9.]){re.escape(clean_ver)}(?![0-9.])",
+                    text,
+                )
+                if version_match and f"/{self._category}/" in href:
+                    release_url = urljoin("https://www.apkmirror.com", href)
                     break
 
         if release_url is None:
