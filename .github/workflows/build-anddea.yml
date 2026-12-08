@@ -321,6 +321,7 @@ jobs:
             echo "CLI: ${cli_version}"
             echo
             echo "Output files are signed single-file Reseam APKs."
+            echo "For YouTube and YouTube Music sign-in, use the latest [MicroG-RE](https://github.com/MorpheApp/MicroG-RE) release."
             echo "Build configuration: [config/patches.json](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/config/patches.json)"
           } > release-notes.md
 
