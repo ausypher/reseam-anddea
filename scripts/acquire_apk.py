@@ -524,16 +524,21 @@ def main() -> int:
         # Only download this version when it is not present in either cache.
         if not existing:
             output = cache / f"{package}-{safe}-{cache_arch}.apk"
+            # Preserve the existing source priority; newly added mirrors are
+            # appended only as additional fallbacks. Persistent/local cache is
+            # checked before this list is ever reached.
             source_attempts = [
                 ("APKMirror", lambda: download_apkmirror(app["url"], str(version), output, download_arch)),
-                ("APKCombo", lambda: download_apkcombo(package, str(version), output, download_arch)),
-                ("Aptoide", lambda: download_aptoide(package, str(version), output)),
                 ("Uptodown", lambda: download_uptodown(app["uptodown"], str(version), output, download_arch)),
             ]
             if app.get("github"):
                 source_attempts.append(("GitHub Releases", lambda: download_github_release(
                     app["github"], package, str(version), output, download_arch
                 )))
+            source_attempts.extend([
+                ("APKCombo", lambda: download_apkcombo(package, str(version), output, download_arch)),
+                ("Aptoide", lambda: download_aptoide(package, str(version), output)),
+            ])
 
             for source_name, fetch in source_attempts:
                 print(f"Trying {source_name} for {package} {version} ({download_arch})", file=sys.stderr)
