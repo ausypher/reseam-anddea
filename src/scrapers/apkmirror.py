@@ -123,10 +123,18 @@ class APKMirrorScraper(BaseScraper):
                 badge = cells[0].select_one(".apkm-badge")
                 b_type = badge.get_text(strip=True).upper() if badge else "APK"
 
-                row_title = link.get_text(strip=True)
-                if version and ("beta" not in version.lower()) and ("beta" in row_title.lower()):
-                    continue
-                if version and ("lite" not in version.lower()) and ("lite" in row_title.lower()):
+                row_title = link.get_text(" ", strip=True)
+                # Prefer the stock release variant. APKMirror can list
+                # Extended/Secondary builds under the same base version.
+                variant_text = f"{row_title} {link.get('href', '')}".lower()
+                excluded_variants = ("extended", "secondary", "beta", "alpha", "lite")
+                requested_lower = version.lower()
+                for variant in excluded_variants:
+                    if variant in variant_text and variant not in requested_lower:
+                        break
+                else:
+                    variant = None
+                if variant:
                     continue
 
                 extracted_vcode = None
