@@ -592,14 +592,37 @@ def main() -> int:
             for option, value in options.items():
                 cmd.extend(["--option", f"{option}={value}"])
 
+            print("RESEAM_COMMAND=" + __import__("shlex").join(cmd), flush=True)
             patched = run(cmd)
+            if patched.stdout.strip():
+                print("RESEAM_STDOUT_BEGIN", flush=True)
+                print(patched.stdout.rstrip(), flush=True)
+                print("RESEAM_STDOUT_END", flush=True)
+            if patched.stderr.strip():
+                print("RESEAM_STDERR_BEGIN", file=sys.stderr, flush=True)
+                print(patched.stderr.rstrip(), file=sys.stderr, flush=True)
+                print("RESEAM_STDERR_END", file=sys.stderr, flush=True)
             valid_apk = False
+            branding_present = False
             if patched.returncode == 0 and trial.is_file() and trial.stat().st_size:
                 try:
                     with zipfile.ZipFile(trial) as archive:
-                        valid_apk = archive.testzip() is None and "AndroidManifest.xml" in archive.namelist()
+                        names = archive.namelist()
+                        valid_apk = archive.testzip() is None and "AndroidManifest.xml" in names
+                        branding_present = any(
+                            name.startswith("res/") and "morphe_custom_branding_" in name
+                            for name in names
+                        )
                 except (zipfile.BadZipFile, OSError):
                     valid_apk = False
+
+            if valid_apk and not branding_present:
+                print(
+                    f"Branding patch was selected but generated branding resources are missing for {app_id} {version}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                valid_apk = False
 
             if valid_apk:
                 trial.replace(final_path)
