@@ -14,6 +14,53 @@ APPS = {
 def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, check=False, text=True, capture_output=True)
 
+def aapt_path() -> str | None:
+    candidates = [shutil.which("aapt")]
+    for root in (os.getenv("ANDROID_HOME"), os.getenv("ANDROID_SDK_ROOT")):
+        if root:
+            build_tools = Path(root) / "build-tools"
+            if build_tools.is_dir():
+                candidates.extend(str(p / "aapt") for p in sorted(build_tools.iterdir(), reverse=True))
+    return next((p for p in candidates if p and Path(p).is_file()), None)
+
+
+def apk_identity(path: Path) -> tuple[str, str, str] | None:
+    """Read package, versionCode and versionName from a single APK."""
+    tool = aapt_path()
+    if not tool or path.suffix.lower() != ".apk":
+        return None
+    result = run([tool, "dump", "badging", str(path)])
+    if result.returncode:
+        print(f"Cannot inspect APK metadata for {path.name}: {result.stderr[-600:]}", file=sys.stderr)
+        return None
+    match = re.search(
+        r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']*)'",
+        result.stdout,
+        re.MULTILINE,
+    )
+    return match.groups() if match else None
+
+
+def verify_stock_identity(path: Path, package: str, version: str) -> bool:
+    identity = apk_identity(path)
+    if not identity:
+        print(f"Rejected APK: cannot read package/version metadata ({path.name})", file=sys.stderr)
+        return False
+    actual_package, version_code, actual_version = identity
+    print(
+        f"APK_METADATA={actual_package}; versionName={actual_version}; versionCode={version_code}",
+        file=sys.stderr,
+    )
+    if actual_package != package or actual_version != version:
+        print(
+            f"Rejected APK identity: expected {package} {version}, "
+            f"got {actual_package} {actual_version} ({version_code})",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
 def apksigner_path() -> str | None:
     candidates = [shutil.which("apksigner")]
     for root in (os.getenv("ANDROID_HOME"), os.getenv("ANDROID_SDK_ROOT")):
@@ -115,8 +162,8 @@ def cache_download(package: str, version: str, arch: str, cache_dir: Path) -> Pa
             candidate.unlink(missing_ok=True)
             checksum_file.unlink(missing_ok=True)
             continue
-        if not verify_stock_signature(candidate, package):
-            print(f"Rejected cached APK with untrusted signer: {asset}", file=sys.stderr)
+        if not verify_stock_signature(candidate, package) or not verify_stock_identity(candidate, package, version):
+            print(f"Rejected cached APK with untrusted signer or mismatched version: {asset}", file=sys.stderr)
             candidate.unlink(missing_ok=True)
             checksum_file.unlink(missing_ok=True)
             continue
@@ -511,7 +558,9 @@ def main() -> int:
                         "AndroidManifest.xml" in names
                         or any(name.lower().endswith(".apk") for name in names)
                     )
-                if valid and verify_stock_signature(candidate, package):
+                if (valid and verify_stock_signature(candidate, package)
+                        and candidate.suffix.lower() == ".apk"
+                        and verify_stock_identity(candidate, package, str(version))):
                     existing.append(candidate)
                 else:
                     candidate.unlink(missing_ok=True)
@@ -555,8 +604,9 @@ def main() -> int:
                     with zipfile.ZipFile(downloaded_path) as archive:
                         names = archive.namelist()
                         valid = archive.testzip() is None and "AndroidManifest.xml" in names
-                    if not valid or not verify_stock_signature(downloaded_path, package):
-                        raise ValueError("invalid APK archive or untrusted signing certificate")
+                    if (not valid or not verify_stock_signature(downloaded_path, package)
+                            or not verify_stock_identity(downloaded_path, package, str(version))):
+                        raise ValueError("invalid APK, untrusted signer, or mismatched package/version")
                 except (zipfile.BadZipFile, OSError, ValueError) as exc:
                     downloaded_path.unlink(missing_ok=True)
                     print(f"Rejected APK from {source_name}: {exc}", file=sys.stderr)
