@@ -444,6 +444,9 @@ def main() -> int:
     enable = app_config.get("enable", [])
     disable = app_config.get("disable", [])
     options = app_config.get("options", {})
+    print(f"CONFIGURED_PATCHES={','.join(enable)}")
+    for option, value in options.items():
+        print(f"CONFIGURED_PATCH_OPTION={option}={value}")
     # Reseam's official --abi flag is repeatable; order matters and follows
     # the target device's ABI preference order. An empty list means no filtering.
     abis = app_config.get("abis", ["arm64-v8a"])
