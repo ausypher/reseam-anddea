@@ -14,9 +14,7 @@ on:
         type: string
         default: recommended
     secrets:
-      RESEAM_SIGNING_KEYSTORE_BASE64:
-        required: true
-      RESEAM_SIGNING_KEYSTORE_PASSWORD:
+      MORPHE_KEYSTORE_BASE64:
         required: true
 
   workflow_dispatch:
@@ -158,19 +156,33 @@ jobs:
           restore-keys: |
             stock-apk-${{ runner.os }}-${{ matrix.app }}-
 
-      - name: Restore NEW signing keystore
+      - name: Restore the original Morphe signing key
         shell: bash
         env:
-          KEYSTORE_B64: ${{ secrets.RESEAM_SIGNING_KEYSTORE_BASE64 }}
+          MORPHE_KEYSTORE_BASE64: ${{ secrets.MORPHE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_B64" ]]; then
-            echo "::error::Set the NEW key as RESEAM_SIGNING_KEYSTORE_BASE64 (base64 PKCS#12)."
+          if [[ -z "$MORPHE_KEYSTORE_BASE64" ]]; then
+            echo "::error::Missing existing repository secret MORPHE_KEYSTORE_BASE64."
             exit 1
           fi
           mkdir -p build/signing dist
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > build/signing/reseam-signing.p12
-          test -s build/signing/reseam-signing.p12
+          printf '%s' "$MORPHE_KEYSTORE_BASE64" | base64 --decode > build/signing/Morphe.keystore
+          test -s build/signing/Morphe.keystore
+          chmod 600 build/signing/Morphe.keystore
+
+          # ReSeam accepts PKCS#12 only. Convert the original Morphe key without
+          # generating a new keypair; keep the Morphe alias and private key.
+          keytool -importkeystore -noprompt \\
+            -srckeystore build/signing/Morphe.keystore \\
+            -srcstoretype JKS -srcstorepass '' \\
+            -srcalias Morphe -srckeypass Morphe \\
+            -destkeystore build/signing/Morphe.p12 \\
+            -deststoretype PKCS12 -deststorepass Morphe \\
+            -destkeypass Morphe -destalias Morphe
+          chmod 600 build/signing/Morphe.p12
+          keytool -list -v -keystore build/signing/Morphe.p12 \\
+            -storetype PKCS12 -storepass Morphe -alias Morphe >/dev/null
 
       - name: Find newest APK that Reseam can actually patch
         id: build
@@ -181,12 +193,12 @@ jobs:
           TRUST: ${{ steps.anddea.outputs.trust }}
           PRESET: ${{ needs.plan.outputs.preset }}
           ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
-          KEYSTORE_PASSWORD: ${{ secrets.RESEAM_SIGNING_KEYSTORE_PASSWORD }}
+          KEYSTORE_PASSWORD: Morphe
         run: |
           set -euo pipefail
           export RESEAM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
           output="dist/${APP_ID}-anddea.apk"
-          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
+          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/Morphe.p12 "$output" | tee build-apk-selection.txt
           test -s "$output"
 
           # Verify the finished APK, not just the patcher's exit code.
@@ -196,8 +208,8 @@ jobs:
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
           "$apksigner" verify --verbose --print-certs "$output" > build/apksigner-verification.txt
 
-          expected_cert="$(keytool -list -v -keystore build/signing/reseam-signing.p12 \
-            -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
+          expected_cert="$(keytool -list -v -keystore build/signing/Morphe.p12 \
+            -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" -alias Morphe \
             | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')"
           actual_cert="$(awk '/certificate SHA-256 digest:/{print $NF; exit}' \
             build/apksigner-verification.txt | tr -d ':' | tr 'A-F' 'a-f')"
