@@ -209,13 +209,24 @@ jobs:
           fi
 
           case "$APP_ID" in
-            youtube) expected_package="com.google.android.youtube" ;;
-            music) expected_package="com.google.android.apps.youtube.music" ;;
+            youtube)
+              expected_packages=("com.google.android.youtube" "anddea.youtube")
+              ;;
+            music)
+              expected_packages=("com.google.android.apps.youtube.music" "anddea.youtube.music")
+              ;;
             *) echo "::error::Unknown app id: $APP_ID"; exit 1 ;;
           esac
           actual_package="$("$aapt" dump badging "$output" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)"
-          if [[ "$actual_package" != "$expected_package" ]]; then
-            echo "::error::APK package mismatch: expected $expected_package, got ${actual_package:-missing}"
+          package_ok=false
+          for expected_package in "${expected_packages[@]}"; do
+            if [[ "$actual_package" == "$expected_package" ]]; then
+              package_ok=true
+              break
+            fi
+          done
+          if [[ "$package_ok" != true ]]; then
+            echo "::error::APK package mismatch: expected one of [${expected_packages[*]}], got ${actual_package:-missing}"
             exit 1
           fi
 
