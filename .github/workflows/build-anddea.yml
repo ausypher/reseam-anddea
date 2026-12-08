@@ -201,6 +201,8 @@ jobs:
             | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')"
           actual_cert="$(awk '/certificate SHA-256 digest:/{print $NF; exit}' \
             build/apksigner-verification.txt | tr -d ':' | tr 'A-F' 'a-f')"
+          echo "CONFIGURED_KEYSTORE_CERT_SHA256=$expected_cert"
+          echo "OUTPUT_APK_CERT_SHA256=$actual_cert"
           if [[ -z "$expected_cert" || -z "$actual_cert" || "$expected_cert" != "$actual_cert" ]]; then
             echo "::error::Output APK certificate does not match the configured ReSeam keystore"
             echo "Expected: ${expected_cert:-missing}"
