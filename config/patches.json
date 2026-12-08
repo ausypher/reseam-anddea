@@ -5,7 +5,8 @@
       "arm64-v8a"
     ],
     "enable": [
-      "Translations for YouTube"
+      "Translations for YouTube",
+      "Custom branding for YouTube"
     ],
     "disable": [],
     "options": {
