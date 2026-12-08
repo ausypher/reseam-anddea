@@ -624,6 +624,26 @@ def main() -> int:
                 )
                 valid_apk = False
 
+            branding_requested = any("custom branding" in patch.lower() for patch in enable)
+            if valid_apk and branding_requested:
+                with zipfile.ZipFile(trial) as archive:
+                    names = archive.namelist()
+                    mmt_resources = [
+                        name for name in names
+                        if name.startswith("res/") and (
+                            "morphe_custom_branding_" in name
+                            or "morphe_launcher_mmt" in name
+                            or "morphe_adaptive_foreground_mmt" in name
+                        )
+                    ]
+                if not mmt_resources:
+                    raise SystemExit(
+                        f"Branding patch was requested for {app_id} {version}, "
+                        "but the output APK contains no generated MMT branding resources. "
+                        "Refusing to publish an APK with the stock icon."
+                    )
+                print(f"VERIFIED_MMT_BRANDING_RESOURCES={len(mmt_resources)}", flush=True)
+
             if valid_apk:
                 trial.replace(final_path)
                 print(f"SELECTED_APK={apk}")
