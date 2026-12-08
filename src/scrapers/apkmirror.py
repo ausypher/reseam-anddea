@@ -45,11 +45,20 @@ class APKMirrorScraper(BaseScraper):
         soup = parse_html(self.net.get(f"https://www.apkmirror.com/uploads/?appcategory={self._category}"))
         versions: list[str] = []
         for a in soup.select("#primary a.fontBlack[href*='-release/']"):
-            text = a.get_text(strip=True)
-            if "beta" in text.lower() or "alpha" in text.lower() or "secondary" in text.lower():
+            text = a.get_text(" ", strip=True)
+            href = str(a.get("href") or "")
+            variant_text = f"{text} {href}".lower()
+            # Never let a variant overwrite the normal release URL for the
+            # same version in _release_urls (e.g. 21.45.90 EXTENDED).
+            if any(tag in variant_text for tag in ("extended", "secondary", "beta", "alpha", "lite")):
                 continue
-            v = text.split()[-1]
-            self._release_urls[v] = urljoin("https://www.apkmirror.com", str(a["href"]))
+            parts = text.split()
+            if not parts:
+                continue
+            v = parts[-1]
+            if not re.fullmatch(r"\\d+(?:\\.\\d+)+", v):
+                continue
+            self._release_urls[v] = urljoin("https://www.apkmirror.com", href)
             versions.append(v)
         return AppMetadata(pkg_name=m.group(1), versions=versions)
 
