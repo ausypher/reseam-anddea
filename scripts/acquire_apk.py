@@ -480,6 +480,10 @@ def main() -> int:
 
     # Phase 2: only after all cache candidates fail, use external APK providers.
     for version in versions:
+        if str(version) in attempted_cache_versions:
+            # This exact version/ABI was already restored from cache and tried.
+            # Do not download an identical candidate again from a remote provider.
+            continue
         safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
         output = cache / f"{package}-{safe}-{cache_arch}.apk"
         source_attempts = [
