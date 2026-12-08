@@ -393,10 +393,15 @@ def main() -> int:
     print(f"ANDDEA_RECOMMENDED_VERSION={versions[0]}")
     print("ANDDEA_VERSION_RANKING=" + ", ".join(f"{version}:{count}" for version, count in ranked))
 
-    # Try Anddea-ranked versions; a real patch attempt remains the final compatibility check.
+    # Phase 1: exhaust every cache candidate before contacting external APK sources.
+    # This gives cached APKs global priority, not merely priority within each version.
+    cached_candidates: list[tuple[str, Path]] = []
     for version in versions:
         safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
-        candidates = [cache / f"{package}-{safe}-{cache_arch}.apkm", cache / f"{package}-{safe}-{cache_arch}.apk"]
+        candidates = [
+            cache / f"{package}-{safe}-{cache_arch}.apkm",
+            cache / f"{package}-{safe}-{cache_arch}.apk",
+        ]
         existing = []
         for candidate in candidates:
             if not candidate.is_file() or candidate.stat().st_size < 4:
@@ -405,95 +410,113 @@ def main() -> int:
                 with zipfile.ZipFile(candidate) as archive:
                     names = archive.namelist()
                     if archive.testzip() is None and (
-                        "AndroidManifest.xml" in names or any(name.endswith(".apk") for name in names)
+                        "AndroidManifest.xml" in names
+                        or any(name.lower().endswith(".apk") for name in names)
                     ):
                         existing.append(candidate)
             except (zipfile.BadZipFile, OSError):
                 candidate.unlink(missing_ok=True)
-        # Treat the runner-local Actions cache exactly like the persistent
-        # release cache: never trust a file merely because its path exists.
+
+        # Validate runner-local cache entries; never trust a file based on its path alone.
         existing = [candidate for candidate in existing if verify_stock_signature(candidate, package)]
         if not existing:
             cached = cache_download(package, str(version), cache_arch, cache)
             if cached:
                 existing = [cached]
-        if not existing:
-            output = cache / f"{package}-{safe}-{cache_arch}.apk"
-            # Source order copied from morphe-bldr: cache first, then APKMirror,
-            # followed by the configured Uptodown fallback for YouTube apps.
-            source_attempts = [
-                ("APKMirror", lambda: download_apkmirror(app["url"], str(version), output, download_arch)),
-                ("Uptodown", lambda: download_uptodown(app["uptodown"], str(version), output, download_arch)),
-            ]
-            if app.get("github"):
-                source_attempts.append(("GitHub Releases", lambda: download_github_release(
-                    app["github"], package, str(version), output, download_arch
-                )))
-            for source_name, fetch in source_attempts:
-                print(f"Trying {source_name} for {package} {version} ({download_arch})", file=sys.stderr)
-                downloaded_path = fetch()
-                if downloaded_path and downloaded_path.is_file() and downloaded_path.stat().st_size >= 4:
-                    if downloaded_path.suffix.lower() != ".apk":
-                        print(f"Skipping split package from {source_name}: {downloaded_path.name}", file=sys.stderr)
-                        continue
-                    try:
-                        with zipfile.ZipFile(downloaded_path) as archive:
-                            names = archive.namelist()
-                            valid = archive.testzip() is None and (
-                                "AndroidManifest.xml" in names
-                                or any(name.lower().endswith(".apk") for name in names)
-                            )
-                        if valid and verify_stock_signature(downloaded_path, package):
-                            existing = [downloaded_path]
-                            break
-                    except (zipfile.BadZipFile, OSError):
-                        pass
-                    downloaded_path.unlink(missing_ok=True)
-                    print(f"Rejected invalid archive from {source_name}", file=sys.stderr)
 
-
-        # Publish one installable APK only; never silently package split inputs as APKS.
         existing.sort(key=lambda candidate: (candidate.suffix.lower() != ".apk", candidate.name))
         for apk in existing:
             if apk.suffix.lower() != ".apk":
                 print(f"Skipping split package {apk.name}: this workflow publishes single APK files only", file=sys.stderr)
                 continue
-            # A cache hit is already persistent. A newly downloaded source APK
-            # is cached only after Reseam successfully accepts and patches it.
-            trial = final_path.with_name(f".{final_path.stem}-{safe}.apk")
-            trial.unlink(missing_ok=True)
-            cmd = [reseam, "patch", str(apk), "--bundle", bundle, "--trust", trust_key,
-                   "--preset", preset, "--keystore", keystore, "--output", str(trial)]
-            for abi in abis:
-                cmd.extend(["--abi", abi])
-            for patch in enable:
-                cmd.extend(["--enable", patch])
-            for patch in disable:
-                cmd.extend(["--disable", patch])
-            for option, value in options.items():
-                cmd.extend(["--option", f"{option}={value}"])
-            patched = run(cmd)
-            valid_apk = False
-            if patched.returncode == 0 and trial.is_file() and trial.stat().st_size:
-                try:
-                    with zipfile.ZipFile(trial) as archive:
-                        valid_apk = archive.testzip() is None and "AndroidManifest.xml" in archive.namelist()
-                except (zipfile.BadZipFile, OSError):
-                    valid_apk = False
-            if valid_apk:
-                trial.replace(final_path)
-                if apk.parent == cache and apk.name.startswith("stock__"):
-                    pass
-                else:
-                    cache_upload(apk, package, str(version), cache_arch)
-                print(f"SELECTED_APK={apk}")
-                print(f"SELECTED_VERSION={version}")
-                print(f"SELECTED_PACKAGE={package}")
-                print("SELECTED_ABIS=" + (",".join(abis) if abis else "all (unfiltered)"))
-                print(f"PATCHED_OUTPUT={final_path}")
+            cached_candidates.append((str(version), apk))
+
+    def try_patch(version: str, apk: Path, newly_downloaded: bool) -> bool:
+        safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
+
+        # Persist a verified original immediately after acquisition, before patching.
+        # A failed Reseam attempt must not discard a valid stock APK.
+        if newly_downloaded:
+            cache_upload(apk, package, str(version), cache_arch)
+
+        trial = final_path.with_name(f".{final_path.stem}-{safe}.apk")
+        trial.unlink(missing_ok=True)
+        cmd = [reseam, "patch", str(apk), "--bundle", bundle, "--trust", trust_key,
+               "--preset", preset, "--keystore", keystore, "--output", str(trial)]
+        for abi in abis:
+            cmd.extend(["--abi", abi])
+        for patch in enable:
+            cmd.extend(["--enable", patch])
+        for patch in disable:
+            cmd.extend(["--disable", patch])
+        for option, value in options.items():
+            cmd.extend(["--option", f"{option}={value}"])
+        patched = run(cmd)
+        valid_apk = False
+        if patched.returncode == 0 and trial.is_file() and trial.stat().st_size:
+            try:
+                with zipfile.ZipFile(trial) as archive:
+                    valid_apk = archive.testzip() is None and "AndroidManifest.xml" in archive.namelist()
+            except (zipfile.BadZipFile, OSError):
+                valid_apk = False
+        if valid_apk:
+            trial.replace(final_path)
+            print(f"SELECTED_APK={apk}")
+            print(f"SELECTED_VERSION={version}")
+            print(f"SELECTED_PACKAGE={package}")
+            print("SELECTED_ABIS=" + (",".join(abis) if abis else "all (unfiltered)"))
+            print(f"PATCHED_OUTPUT={final_path}")
+            return True
+        trial.unlink(missing_ok=True)
+        print(f"Reseam build failed for {version}; trying next candidate. {patched.stderr[-1800:]}", file=sys.stderr)
+        return False
+
+    # First try every valid cached stock APK, newest compatible version first.
+    attempted_cache_versions = set()
+    for version, apk in cached_candidates:
+        attempted_cache_versions.add(version)
+        if try_patch(version, apk, newly_downloaded=False):
+            return 0
+
+    # Phase 2: only after all cache candidates fail, use external APK providers.
+    for version in versions:
+        safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
+        output = cache / f"{package}-{safe}-{cache_arch}.apk"
+        source_attempts = [
+            ("APKMirror", lambda: download_apkmirror(app["url"], str(version), output, download_arch)),
+            ("Uptodown", lambda: download_uptodown(app["uptodown"], str(version), output, download_arch)),
+        ]
+        if app.get("github"):
+            source_attempts.append(("GitHub Releases", lambda: download_github_release(
+                app["github"], package, str(version), output, download_arch
+            )))
+
+        for source_name, fetch in source_attempts:
+            print(f"Trying {source_name} for {package} {version} ({download_arch})", file=sys.stderr)
+            downloaded_path = fetch()
+            if not downloaded_path or not downloaded_path.is_file() or downloaded_path.stat().st_size < 4:
+                continue
+            if downloaded_path.suffix.lower() != ".apk":
+                print(f"Skipping split package from {source_name}: {downloaded_path.name}", file=sys.stderr)
+                continue
+            try:
+                with zipfile.ZipFile(downloaded_path) as archive:
+                    names = archive.namelist()
+                    valid = archive.testzip() is None and "AndroidManifest.xml" in names
+                if not valid or not verify_stock_signature(downloaded_path, package):
+                    raise ValueError("invalid APK archive or untrusted signing certificate")
+            except (zipfile.BadZipFile, OSError, ValueError) as exc:
+                downloaded_path.unlink(missing_ok=True)
+                print(f"Rejected APK from {source_name}: {exc}", file=sys.stderr)
+                continue
+
+            # If the exact same version was already attempted from cache, a second
+            # identical source copy is still useful only as a replacement candidate.
+            if try_patch(str(version), downloaded_path, newly_downloaded=True):
                 return 0
-            trial.unlink(missing_ok=True)
-            print(f"Reseam build failed for {version}; trying older APK. {patched.stderr[-1800:]}", file=sys.stderr)
+            # Keep the APK in the runner cache as well; persistent upload was attempted
+            # before patching and is independent of the patch result.
+
     raise SystemExit(f"No verified APK from configured sources could be patched for {package}")
 
 if __name__ == "__main__":
