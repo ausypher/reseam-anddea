@@ -14,7 +14,9 @@ on:
         type: string
         default: recommended
     secrets:
-      MORPHE_KEYSTORE_BASE64:
+      RESEAM_SIGNING_KEYSTORE_BASE64:
+        required: true
+      RESEAM_SIGNING_KEYSTORE_PASSWORD:
         required: true
 
   workflow_dispatch:
@@ -156,33 +158,19 @@ jobs:
           restore-keys: |
             stock-apk-${{ runner.os }}-${{ matrix.app }}-
 
-      - name: Restore the original Morphe signing key
+      - name: Restore NEW signing keystore
         shell: bash
         env:
-          MORPHE_KEYSTORE_BASE64: ${{ secrets.MORPHE_KEYSTORE_BASE64 }}
+          KEYSTORE_B64: ${{ secrets.RESEAM_SIGNING_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          if [[ -z "$MORPHE_KEYSTORE_BASE64" ]]; then
-            echo "::error::Missing existing repository secret MORPHE_KEYSTORE_BASE64."
+          if [[ -z "$KEYSTORE_B64" ]]; then
+            echo "::error::Set the NEW key as RESEAM_SIGNING_KEYSTORE_BASE64 (base64 PKCS#12)."
             exit 1
           fi
           mkdir -p build/signing dist
-          printf '%s' "$MORPHE_KEYSTORE_BASE64" | base64 --decode > build/signing/Morphe.keystore
-          test -s build/signing/Morphe.keystore
-          chmod 600 build/signing/Morphe.keystore
-
-          # ReSeam accepts PKCS#12 only. Convert the original Morphe key without
-          # generating a new keypair; keep the Morphe alias and private key.
-          keytool -importkeystore -noprompt \\
-            -srckeystore build/signing/Morphe.keystore \\
-            -srcstoretype JKS -srcstorepass '' \\
-            -srcalias Morphe -srckeypass Morphe \\
-            -destkeystore build/signing/Morphe.p12 \\
-            -deststoretype PKCS12 -deststorepass Morphe \\
-            -destkeypass Morphe -destalias Morphe
-          chmod 600 build/signing/Morphe.p12
-          keytool -list -v -keystore build/signing/Morphe.p12 \\
-            -storetype PKCS12 -storepass Morphe -alias Morphe >/dev/null
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > build/signing/reseam-signing.p12
+          test -s build/signing/reseam-signing.p12
 
       - name: Find newest APK that Reseam can actually patch
         id: build
@@ -193,12 +181,12 @@ jobs:
           TRUST: ${{ steps.anddea.outputs.trust }}
           PRESET: ${{ needs.plan.outputs.preset }}
           ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
-          KEYSTORE_PASSWORD: Morphe
+          KEYSTORE_PASSWORD: ${{ secrets.RESEAM_SIGNING_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           export RESEAM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
           output="dist/${APP_ID}-anddea.apk"
-          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/Morphe.p12 "$output" | tee build-apk-selection.txt
+          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
           test -s "$output"
 
           # Verify the finished APK, not just the patcher's exit code.
@@ -208,8 +196,8 @@ jobs:
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
           "$apksigner" verify --verbose --print-certs "$output" > build/apksigner-verification.txt
 
-          expected_cert="$(keytool -list -v -keystore build/signing/Morphe.p12 \
-            -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" -alias Morphe \
+          expected_cert="$(keytool -list -v -keystore build/signing/reseam-signing.p12 \
+            -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
             | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')"
           actual_cert="$(awk '/certificate SHA-256 digest:/{print $NF; exit}' \
             build/apksigner-verification.txt | tr -d ':' | tr 'A-F' 'a-f')"
@@ -221,25 +209,13 @@ jobs:
           fi
 
           case "$APP_ID" in
-            youtube)
-              allowed_packages=("com.google.android.youtube" "anddea.youtube")
-              ;;
-            music)
-              allowed_packages=("com.google.android.apps.youtube.music" "anddea.youtube.music")
-              ;;
+            youtube) expected_package="com.google.android.youtube" ;;
+            music) expected_package="com.google.android.apps.youtube.music" ;;
             *) echo "::error::Unknown app id: $APP_ID"; exit 1 ;;
           esac
           actual_package="$("$aapt" dump badging "$output" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)"
-          package_ok=false
-          for allowed_package in "${allowed_packages[@]}"; do
-            if [[ "$actual_package" == "$allowed_package" ]]; then
-              package_ok=true
-              break
-            fi
-          done
-          if [[ "$package_ok" != true ]]; then
-            echo "::error::Unexpected APK package for $APP_ID: ${actual_package:-missing}"
-            echo "::error::Allowed package IDs: ${allowed_packages[*]}"
+          if [[ "$actual_package" != "$expected_package" ]]; then
+            echo "::error::APK package mismatch: expected $expected_package, got ${actual_package:-missing}"
             exit 1
           fi
 
