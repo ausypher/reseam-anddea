@@ -188,6 +188,52 @@ jobs:
           output="dist/${APP_ID}-anddea.apk"
           python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
           test -s "$output"
+
+          # Verify the finished APK, not just the patcher's exit code.
+          # The output must be a valid, signed APK using this repository's
+          # configured PKCS#12 certificate and the expected stock package.
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$apksigner" verify --verbose --print-certs "$output" > build/apksigner-verification.txt
+
+          expected_cert="$(keytool -list -v -keystore build/signing/reseam-signing.p12 \
+            -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
+            | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')"
+          actual_cert="$(awk '/certificate SHA-256 digest:/{print $NF; exit}' \
+            build/apksigner-verification.txt | tr -d ':' | tr 'A-F' 'a-f')"
+          if [[ -z "$expected_cert" || -z "$actual_cert" || "$expected_cert" != "$actual_cert" ]]; then
+            echo "::error::Output APK certificate does not match the configured ReSeam keystore"
+            echo "Expected: ${expected_cert:-missing}"
+            echo "Actual:   ${actual_cert:-missing}"
+            exit 1
+          fi
+
+          case "$APP_ID" in
+            youtube) expected_package="com.google.android.youtube" ;;
+            music) expected_package="com.google.android.apps.youtube.music" ;;
+            *) echo "::error::Unknown app id: $APP_ID"; exit 1 ;;
+          esac
+          actual_package="$("$aapt" dump badging "$output" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)"
+          if [[ "$actual_package" != "$expected_package" ]]; then
+            echo "::error::APK package mismatch: expected $expected_package, got ${actual_package:-missing}"
+            exit 1
+          fi
+
+          python - "$output" <<'PY'
+          import sys, zipfile
+          path = sys.argv[1]
+          try:
+              with zipfile.ZipFile(path) as apk:
+                  if "AndroidManifest.xml" not in apk.namelist():
+                      raise SystemExit("APK has no AndroidManifest.xml")
+                  bad = apk.testzip()
+                  if bad:
+                      raise SystemExit(f"APK ZIP integrity check failed at: {bad}")
+          except (OSError, zipfile.BadZipFile) as exc:
+              raise SystemExit(f"Invalid output APK: {exc}")
+          PY
+          echo "Verified output APK signature, certificate, package ($actual_package), and ZIP integrity."
+
           version="$(sed -n 's/^SELECTED_VERSION=//p' build-apk-selection.txt | tail -1)"
           abis="$(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)"
           anddea_version="${ANDDEA_TAG#v}"
