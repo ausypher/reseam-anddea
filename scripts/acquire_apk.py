@@ -192,6 +192,100 @@ def download_apkmirror(url: str, version: str, output: Path, arch: str) -> Path 
         return None
 
 
+
+def _chrome_session():
+    from curl_cffi import requests
+    return requests.Session(impersonate="chrome")
+
+
+def download_apkcombo(package: str, version: str, output: Path, arch: str) -> Path | None:
+    """APKCombo exact-version fallback. Output is still subjected to Google signer verification."""
+    slug = {
+        "com.google.android.youtube": ("youtube", "com.google.android.youtube"),
+        "com.google.android.apps.youtube.music": ("youtube-music", "com.google.android.apps.youtube.music"),
+    }.get(package)
+    if not slug:
+        return None
+    try:
+        session = _chrome_session()
+        repo, app_slug = slug
+        page_url = f"https://apkcombo.app/{repo}/{app_slug}/download/phone-{version}-apk"
+        response = session.get(page_url, headers={"Referer": "https://apkcombo.app/"}, timeout=40)
+        response.raise_for_status()
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(response.text, "html.parser")
+        candidates = []
+        for node in soup.select("a[href]"):
+            href = node.get("href", "").replace("&amp;", "&")
+            label = node.get_text(" ", strip=True).lower()
+            if ".apk" in href.lower() and not any(x in href.lower() for x in ("xapk", "bundle", "apkm")):
+                candidates.append((0 if arch.lower() in (href + " " + label).lower() else 1, href))
+        if not candidates:
+            # Some APKCombo pages expose the signed download redirect in raw HTML.
+            candidates = [(0, x.replace("&amp;", "&")) for x in re.findall(r'https?://[^"\\s<>]+apk[^"\\s<>]*', response.text, re.I)
+                           if not re.search(r"xapk|bundle|apkm", x, re.I)]
+        if not candidates:
+            raise RuntimeError("no single-APK download link found")
+        target = candidates[0][1]
+        if target.startswith("/"):
+            target = "https://apkcombo.app" + target
+        token_response = session.get("https://apkcombo.app/checkin", headers={"Referer": page_url}, timeout=30)
+        token = token_response.text.strip()
+        if token and "?" in target:
+            target += "&" + token
+        elif token:
+            target += "?" + token
+        with session.get(target, headers={"Referer": page_url}, stream=True, timeout=120) as download:
+            download.raise_for_status()
+            with output.open("wb") as stream:
+                for chunk in download.iter_content(1024 * 1024):
+                    if chunk:
+                        stream.write(chunk)
+        return output if output.is_file() and output.stat().st_size > 4 else None
+    except Exception as exc:
+        print(f"APKCombo fallback failed for {version}: {exc}", file=sys.stderr)
+        output.unlink(missing_ok=True)
+        return None
+
+
+def download_aptoide(package: str, version: str, output: Path) -> Path | None:
+    """Aptoide REST fallback; selects only an exact versionName match."""
+    try:
+        session = _chrome_session()
+        api = "https://ws75.aptoide.com/api/7"
+        listing = session.get(f"{api}/listAppVersions",
+                              params={"package_name": package, "limit": 100}, timeout=40)
+        listing.raise_for_status()
+        rows = listing.json().get("list", [])
+        vercodes = [str(row.get("file", {}).get("vercode", "")) for row in rows
+                    if str(row.get("file", {}).get("vername", "")) == version]
+        for vercode in vercodes[:5]:
+            if not vercode:
+                continue
+            meta_response = session.get(f"{api}/app/getMeta",
+                                        params={"package_name": package, "vercode": vercode}, timeout=40)
+            meta_response.raise_for_status()
+            file_info = meta_response.json().get("data", {}).get("file", {})
+            if file_info.get("aab"):
+                continue
+            url = file_info.get("path") or file_info.get("path_alt")
+            if not url:
+                continue
+            with session.get(url, stream=True, timeout=120) as download:
+                download.raise_for_status()
+                with output.open("wb") as stream:
+                    for chunk in download.iter_content(1024 * 1024):
+                        if chunk:
+                            stream.write(chunk)
+            if output.is_file() and output.stat().st_size > 4:
+                return output
+        raise RuntimeError(f"no downloadable single APK for exact version {version}")
+    except Exception as exc:
+        print(f"Aptoide fallback failed for {version}: {exc}", file=sys.stderr)
+        output.unlink(missing_ok=True)
+        return None
+
+
 def download_uptodown(url: str, version: str, output: Path, arch: str) -> Path | None:
     """Fallback matching morphe-bldr's Uptodown exact-version/ABI selection."""
     try:
@@ -432,6 +526,8 @@ def main() -> int:
             output = cache / f"{package}-{safe}-{cache_arch}.apk"
             source_attempts = [
                 ("APKMirror", lambda: download_apkmirror(app["url"], str(version), output, download_arch)),
+                ("APKCombo", lambda: download_apkcombo(package, str(version), output, download_arch)),
+                ("Aptoide", lambda: download_aptoide(package, str(version), output)),
                 ("Uptodown", lambda: download_uptodown(app["uptodown"], str(version), output, download_arch)),
             ]
             if app.get("github"):
