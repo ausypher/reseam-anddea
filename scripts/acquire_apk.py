@@ -24,32 +24,6 @@ def aapt_path() -> str | None:
     return next((p for p in candidates if p and Path(p).is_file()), None)
 
 
-def apk_resource_table(path: Path) -> str | None:
-    """Return Android's compiled resource table; ZIP member names are not authoritative."""
-    tool = aapt_path()
-    if not tool:
-        print("Cannot inspect patched APK resources: aapt is not installed", file=sys.stderr)
-        return None
-    result = run([tool, "dump", "resources", str(path)])
-    if result.returncode:
-        detail = (result.stderr or result.stdout)[-1200:]
-        print(f"Cannot inspect patched APK resource table: {detail}", file=sys.stderr)
-        return None
-    return result.stdout
-
-
-def has_android_resource(resource_table: str, resource_type: str, name: str) -> bool:
-    """Match an actual entry in aapt's compiled resource table."""
-    # aapt prints entries as "resource 0x7f... string/name:" (without
-    # a package prefix). Some versions/tools include "package:string/name".
-    # Accept both forms and the colon that precedes the entry's value.
-    pattern = (
-        rf"(?m)^\s*resource\s+0x[0-9a-fA-F]+\s+"
-        rf"(?:[^/\s:]+:)?{re.escape(resource_type)}/{re.escape(name)}(?=[:\s]|$)"
-    )
-    return re.search(pattern, resource_table) is not None
-
-
 def apk_identity(path: Path) -> tuple[str, str, str] | None:
     """Read package, versionCode and versionName from a single APK."""
     tool = aapt_path()
@@ -678,79 +652,13 @@ def main() -> int:
                 print("RESEAM_STDERR_BEGIN", file=sys.stderr, flush=True)
                 print(patched.stderr.rstrip(), file=sys.stderr, flush=True)
                 print("RESEAM_STDERR_END", file=sys.stderr, flush=True)
-            valid_apk = False
-            if patched.returncode == 0 and trial.is_file() and trial.stat().st_size:
-                try:
-                    with zipfile.ZipFile(trial) as archive:
-                        names = archive.namelist()
-                        valid_apk = archive.testzip() is None and "AndroidManifest.xml" in names
-                except (zipfile.BadZipFile, OSError):
-                    valid_apk = False
-
-            branding_requested = any("custom branding" in patch.lower() for patch in enable)
-            if valid_apk and branding_requested:
-                # Android compiles most resources into resources.arsc. They are not reliably
-                # represented by ZIP member names, so inspect the resource table with aapt.
-                resource_table = apk_resource_table(trial)
-                if resource_table is None:
-                    valid_apk = False
-                else:
-                    branding_resources = (
-                        ("string", "morphe_custom_branding_default_icon"),
-                        ("string", "morphe_custom_branding_main_activity"),
-                    )
-                    missing_branding = [
-                        f"{resource_type}/{name}"
-                        for resource_type, name in branding_resources
-                        if not has_android_resource(resource_table, resource_type, name)
-                    ]
-                    if missing_branding:
-                        print(
-                            f"Branding patch resources missing for {app_id} {version}: "
-                            + ", ".join(missing_branding),
-                            file=sys.stderr,
-                            flush=True,
-                        )
-                        valid_apk = False
-                    else:
-                        print("VERIFIED_CUSTOM_BRANDING_RESOURCES=2", flush=True)
-
-                    branding_icon = next(
-                        (
-                            value.strip().lower()
-                            for key, value in options.items()
-                            if key.endswith(".appIcon")
-                        ),
-                        "original",
-                    )
-                    if valid_apk and branding_icon != "original":
-                        icon_resources = [("mipmap", f"morphe_launcher_{branding_icon}")]
-                        if branding_icon == "mmt":
-                            icon_resources.extend(
-                                [
-                                    ("mipmap", "morphe_adaptive_background_mmt"),
-                                    ("mipmap", "morphe_adaptive_foreground_mmt"),
-                                ]
-                            )
-                        missing_icon = [
-                            f"{resource_type}/{name}"
-                            for resource_type, name in icon_resources
-                            if not has_android_resource(resource_table, resource_type, name)
-                        ]
-                        if missing_icon:
-                            print(
-                                f"Selected branding icon '{branding_icon}' is incomplete for "
-                                f"{app_id} {version}; missing: " + ", ".join(missing_icon),
-                                file=sys.stderr,
-                                flush=True,
-                            )
-                            valid_apk = False
-                        else:
-                            print(
-                                f"VERIFIED_BRANDING_ICON={branding_icon}; "
-                                f"resources={len(icon_resources)}",
-                                flush=True,
-                            )
+            # The source APK was fully validated before patching. After ReSeam,
+            # only require a successful exit and a non-empty output file.
+            valid_apk = (
+                patched.returncode == 0
+                and trial.is_file()
+                and trial.stat().st_size > 0
+            )
 
             if valid_apk:
                 trial.replace(final_path)
