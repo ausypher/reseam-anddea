@@ -40,9 +40,12 @@ def apk_resource_table(path: Path) -> str | None:
 
 def has_android_resource(resource_table: str, resource_type: str, name: str) -> bool:
     """Match an actual entry in aapt's compiled resource table."""
+    # aapt prints entries as "resource 0x7f... string/name:" (without
+    # a package prefix). Some versions/tools include "package:string/name".
+    # Accept both forms and the colon that precedes the entry's value.
     pattern = (
-        rf"(?m)^\s*resource\s+0x[0-9a-fA-F]+\s+[^\s:]+:"
-        rf"{re.escape(resource_type)}/{re.escape(name)}(?:\s|$)"
+        rf"(?m)^\s*resource\s+0x[0-9a-fA-F]+\s+"
+        rf"(?:[^/\s:]+:)?{re.escape(resource_type)}/{re.escape(name)}(?=[:\s]|$)"
     )
     return re.search(pattern, resource_table) is not None
 
