@@ -41,8 +41,8 @@ def apk_resource_table(path: Path) -> str | None:
 def has_android_resource(resource_table: str, resource_type: str, name: str) -> bool:
     """Match an actual entry in aapt's compiled resource table."""
     pattern = (
-        rf"(?m)^\\s*resource\\s+0x[0-9a-fA-F]+\\s+[^\\s:]+:"
-        rf"{re.escape(resource_type)}/{re.escape(name)}(?:\\s|$)"
+        rf"(?m)^\s*resource\s+0x[0-9a-fA-F]+\s+[^\s:]+:"
+        rf"{re.escape(resource_type)}/{re.escape(name)}(?:\s|$)"
     )
     return re.search(pattern, resource_table) is not None
 
@@ -292,7 +292,7 @@ def download_apkcombo(package: str, version: str, output: Path, arch: str) -> Pa
                 candidates.append((0 if arch.lower() in (href + " " + label).lower() else 1, href))
         if not candidates:
             # Some APKCombo pages expose the signed download redirect in raw HTML.
-            candidates = [(0, x.replace("&amp;", "&")) for x in re.findall(r'https?://[^"\\s<>]+apk[^"\\s<>]*', response.text, re.I)
+            candidates = [(0, x.replace("&amp;", "&")) for x in re.findall(r'https?://[^"\s<>]+apk[^"\s<>]*', response.text, re.I)
                            if not re.search(r"xapk|bundle|apkm", x, re.I)]
         if not candidates:
             raise RuntimeError("no single-APK download link found")
