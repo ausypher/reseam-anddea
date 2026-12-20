@@ -473,10 +473,13 @@ def download_github_release(url: str, package: str, version: str, output: Path, 
 
 
 def main() -> int:
-    if len(sys.argv) != 10:
-        print("usage: acquire_apk.py <youtube|music> <reseam> <bundle> <trust-key> <patch-index> <cache-dir> <preset> <keystore> <output>", file=sys.stderr)
+    if len(sys.argv) not in (10, 11):
+        print("usage: acquire_apk.py <youtube|music> <reseam> <bundle> <trust-key> <patch-index> <cache-dir> <preset> <keystore> <output> [exact-version]", file=sys.stderr)
         return 2
-    app_id, reseam, bundle, trust_key, patch_index, cache_dir, preset, keystore, final_output = sys.argv[1:]
+    app_id, reseam, bundle, trust_key, patch_index, cache_dir, preset, keystore, final_output = sys.argv[1:10]
+    exact_version = sys.argv[10].strip() if len(sys.argv) == 11 else ""
+    if exact_version and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", exact_version):
+        raise SystemExit(f"Invalid exact app version: {exact_version!r}")
     if app_id not in APPS or preset not in {"recommended", "all", "none"}:
         raise SystemExit("Invalid app id or preset")
     app = APPS[app_id]
@@ -533,8 +536,10 @@ def main() -> int:
     ranked = ranked_versions(patch_data, package)
     if not ranked:
         raise SystemExit(f"No explicit Anddea version requirements found for {package}")
-    versions = [version for version, _ in ranked]
-    print(f"ANDDEA_RECOMMENDED_VERSION={versions[0]}")
+    versions = [exact_version] if exact_version else [version for version, _ in ranked]
+    if exact_version:
+        print(f"EXACT_VERSION_OVERRIDE={exact_version}")
+    print(f"ANDDEA_RECOMMENDED_VERSION={ranked[0][0]}")
     print("ANDDEA_VERSION_RANKING=" + ", ".join(f"{version}:{count}" for version, count in ranked))
 
     # Process Anddea-compatible versions in ranked order. For each version:
