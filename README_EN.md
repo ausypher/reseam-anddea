@@ -20,6 +20,8 @@ Build **YouTube** and **YouTube Music** with [Reseam CLI](https://github.com/Res
 3. Select a preset: **recommended**, **all**, or **none**.
 4. Start the workflow and download the APK from its artifacts or release.
 
+To build an **exact YouTube version**, open **Actions → Patch specific YouTube version → Run workflow**. The version input defaults to `21.39.525`. This workflow downloads and verifies only the requested version; it will not silently fall back to another version if the APK is unavailable or incompatible with the current patches. The preset and YouTube patch settings are taken from `config/patches.json`.
+
 ## Patch configuration
 
 Edit [config/patches.json](config/patches.json). The `youtube` and `music` sections are configured independently.
