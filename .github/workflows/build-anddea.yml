@@ -18,11 +18,6 @@ on:
         required: false
         type: string
         default: ""
-      publish_release:
-        description: Publish a GitHub Release after the build
-        required: false
-        type: boolean
-        default: true
     secrets:
       RESEAM_SIGNING_KEYSTORE_BASE64:
         required: true
@@ -330,7 +325,7 @@ jobs:
   publish-release:
     needs: build
     # Do not publish a partial release if either selected app failed.
-    if: success() && inputs.publish_release != false
+    if: success()
     runs-on: ubuntu-latest
     steps:
       - name: Download all patched apps
@@ -343,6 +338,8 @@ jobs:
         id: release
         if: hashFiles('release/*.apk') != ''
         shell: bash
+        env:
+          VERSION_OVERRIDE: ${{ inputs.version || '' }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -362,7 +359,10 @@ jobs:
           done
 
           version="${bundle_tag#v}"
-          if [[ "$version" =~ (^|[.-])(dev|alpha|beta|rc)([.-]|[0-9]|$) ]]; then
+          if [[ -n "$VERSION_OVERRIDE" ]]; then
+            channel=manual
+            prerelease=false
+          elif [[ "$version" =~ (^|[.-])(dev|alpha|beta|rc)([.-]|[0-9]|$) ]]; then
             channel=dev
             prerelease=false
           else
