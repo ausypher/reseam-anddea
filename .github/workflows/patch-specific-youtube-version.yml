@@ -1,0 +1,23 @@
+name: Patch specific YouTube version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact YouTube version to download and patch
+        required: true
+        type: string
+        default: "21.39.525"
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    name: YouTube ${{ inputs.version }}
+    uses: ./.github/workflows/build-anddea.yml
+    with:
+      app: youtube
+      preset: recommended
+      version: ${{ inputs.version }}
+    secrets: inherit
