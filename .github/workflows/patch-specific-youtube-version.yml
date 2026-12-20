@@ -20,5 +20,4 @@ jobs:
       app: youtube
       preset: recommended
       version: ${{ inputs.version }}
-      publish_release: false
     secrets: inherit
