@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: recommended
+      version:
+        description: Exact source app version (empty means automatic selection)
+        required: false
+        type: string
+        default: ""
     secrets:
       RESEAM_SIGNING_KEYSTORE_BASE64:
         required: true
@@ -182,11 +187,16 @@ jobs:
           PRESET: ${{ needs.plan.outputs.preset }}
           ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
           KEYSTORE_PASSWORD: ${{ secrets.RESEAM_SIGNING_KEYSTORE_PASSWORD }}
+          VERSION_OVERRIDE: ${{ inputs.version || '' }}
         run: |
           set -euo pipefail
           export RESEAM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
           output="dist/${APP_ID}-anddea.apk"
-          python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
+          if [[ -n "$VERSION_OVERRIDE" ]]; then
+            python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" "$VERSION_OVERRIDE" | tee build-apk-selection.txt
+          else
+            python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
+          fi
           test -s "$output"
 
           # Verify the finished APK, not just the patcher's exit code.
