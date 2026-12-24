@@ -173,7 +173,7 @@ jobs:
           VERSION_OVERRIDE: ${{ inputs.version || '' }}
         run: |
           set -euo pipefail
-          mkdir -p build/signing dist
+          mkdir -p build/signing dist build/prepared-stock-apks
           mapfile -t selected_apps < <(jq -r '.[]' <<< "$APP_SELECTION")
           for app_id in "${selected_apps[@]}"; do
             echo "::group::Preflight stock APK: ${app_id}"
@@ -182,14 +182,29 @@ jobs:
               args+=("$VERSION_OVERRIDE")
             fi
             args+=(--prepare-only)
-            python scripts/acquire_apk.py "${args[@]}"
+            selection_log="build/${app_id}-apk-selection.txt"
+            python scripts/acquire_apk.py "${args[@]}" | tee "$selection_log"
+
+            selected_apk="$(sed -n 's/^SELECTED_APK=//p' "$selection_log" | tail -1)"
+            selected_version="$(sed -n 's/^SELECTED_VERSION=//p' "$selection_log" | tail -1)"
+            selected_package="$(sed -n 's/^SELECTED_PACKAGE=//p' "$selection_log" | tail -1)"
+            selected_abis="$(sed -n 's/^SELECTED_ABIS=//p' "$selection_log" | tail -1)"
+            if [[ -z "$selected_apk" || -z "$selected_version" || -z "$selected_package" || -z "$selected_abis" || ! -s "$selected_apk" ]]; then
+              echo "::error::Preflight did not produce a usable APK selection for $app_id"
+              exit 1
+            fi
+            cache_arch="${selected_abis%%,*}"
+            [[ "$cache_arch" == "all (unfiltered)" ]] && cache_arch=all
+            prepared_name="${selected_package}-${selected_version}-${cache_arch}.apk"
+            cp -- "$selected_apk" "build/prepared-stock-apks/$prepared_name"
+            echo "Prepared artifact: $prepared_name"
             echo "::endgroup::"
           done
       - name: Upload prepared original APKs for isolated patch jobs
         uses: actions/upload-artifact@v4
         with:
           name: prepared-stock-apks
-          path: .cache/apk/*.apk
+          path: build/prepared-stock-apks/*.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -237,13 +252,6 @@ jobs:
           name: prepared-stock-apks
           path: .cache/apk
 
-      - name: Restore preflighted stock APK cache
-        uses: actions/cache@v4
-        with:
-          path: .cache/apk
-          key: stock-apk-${{ runner.os }}-${{ hashFiles('scripts/acquire_apk.py', 'config/patches.json') }}
-          restore-keys: |
-            stock-apk-${{ runner.os }}-
       - name: Set up latest Reseam CLI
         uses: ./.github/actions/setup-reseam
       - name: Restore NEW signing keystore
