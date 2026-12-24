@@ -163,16 +163,18 @@ jobs:
           tag="$(jq -er '.tag_name' <<< "$release")"
           bundle_asset="$(jq -cer '.assets[] | select(.name == "rvx-patches.reseam")' <<< "$release")"
           index_asset="$(jq -cer '.assets[] | select(.name == "patches.json")' <<< "$release")"
-          bundle_url="$(jq -er '.browser_download_url | select(type == "string" and length > 0)' <<< "$bundle_asset")"
-          index_url="$(jq -er '.browser_download_url | select(type == "string" and length > 0)' <<< "$index_asset")"
+          # Use deterministic release asset URLs based on the verified tag.
+          bundle_url="https://github.com/anddea/revanced-patches/releases/download/$tag/rvx-patches.reseam"
+          index_url="https://github.com/anddea/revanced-patches/releases/download/$tag/patches.json"
 
           echo "Selected Anddea channel: $PATCH_CHANNEL"
           echo "Selected Anddea release: $tag"
+          echo "Bundle URL: $bundle_url"
           mkdir -p build/anddea
           bundle="build/anddea/rvx-patches.reseam"
           index="build/anddea/patches.json"
-          curl -fsSL "$bundle_url" -o "$bundle"
-          curl -fsSL "$index_url" -o "$index"
+          curl --fail --location --silent --show-error "$bundle_url" -o "$bundle"
+          curl --fail --location --silent --show-error "$index_url" -o "$index"
           echo "$(jq -er '.digest | sub("^sha256:";"")' <<< "$bundle_asset")  $bundle" | sha256sum -c -
           echo "$(jq -er '.digest | sub("^sha256:";"")' <<< "$index_asset")  $index" | sha256sum -c -
           trust="$(jq -er '.bundle.public_key' "$index")"
