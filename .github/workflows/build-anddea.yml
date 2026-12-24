@@ -185,6 +185,14 @@ jobs:
             python scripts/acquire_apk.py "${args[@]}"
             echo "::endgroup::"
           done
+      - name: Upload prepared original APKs for isolated patch jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepared-stock-apks
+          path: .cache/apk/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload verified Anddea bundle for isolated patch jobs
         uses: actions/upload-artifact@v4
         with:
@@ -233,6 +241,12 @@ jobs:
         with:
           name: anddea-patch-bundle
           path: build/anddea
+      - name: Download prepared original APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: prepared-stock-apks
+          path: .cache/apk
+
       - name: Restore preflighted stock APK cache
         uses: actions/cache@v4
         with:
