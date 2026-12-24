@@ -75,6 +75,9 @@ jobs:
 
   prepare-apks:
     needs: plan
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     outputs:
