@@ -109,9 +109,6 @@ jobs:
           sdkmanager "build-tools;35.0.0"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Set up latest Reseam CLI
-        uses: ./.github/actions/setup-reseam
-
       - name: Download and verify selected Anddea Reseam bundle
         id: anddea
         shell: bash
@@ -179,6 +176,9 @@ jobs:
           key: stock-apk-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('scripts/acquire_apk.py', 'config/patches.json') }}
           restore-keys: |
             stock-apk-${{ runner.os }}-${{ matrix.app }}-
+
+      - name: Set up latest Reseam CLI
+        uses: ./.github/actions/setup-reseam
 
       - name: Restore NEW signing keystore
         shell: bash
