@@ -137,36 +137,47 @@ jobs:
           PATCH_CHANNEL: ${{ inputs.patch_channel || 'stable' }}
         run: |
           set -euo pipefail
-          # Select the latest stable release or the latest prerelease from Anddea.
+
+          # Anddea v5+ marks development releases in the tag itself.
+          # The GitHub prerelease flag is not reliable for these v5.0.0-dev.N releases.
+          releases="$(gh api 'repos/anddea/revanced-patches/releases?per_page=100')"
+
           case "$PATCH_CHANNEL" in
             stable)
-              release="$(gh api repos/anddea/revanced-patches/releases --paginate --jq '[.[] | select(.draft == false and .prerelease == false)] | .[0]')"
+              release="$(jq -cer '[.[] | select(.draft == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))] | sort_by(.published_at) | last // empty' <<< "$releases")"
               ;;
             dev)
-              release="$(gh api repos/anddea/revanced-patches/releases --paginate --jq '[.[] | select(.draft == false and .prerelease == true)] | .[0]')"
+              release="$(jq -cer '[.[] | select(.draft == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-dev\\.[0-9]+$")))] | sort_by(.published_at) | last // empty' <<< "$releases")"
               ;;
             *)
               echo "::error::Unknown Anddea patch channel: $PATCH_CHANNEL"
               exit 1
               ;;
           esac
+
           if [[ -z "$release" || "$release" == "null" ]]; then
             echo "::error::No Anddea release found for channel: $PATCH_CHANNEL"
             exit 1
           fi
+
           tag="$(jq -er '.tag_name' <<< "$release")"
           bundle_asset="$(jq -cer '.assets[] | select(.name == "rvx-patches.reseam")' <<< "$release")"
           index_asset="$(jq -cer '.assets[] | select(.name == "patches.json")' <<< "$release")"
+          bundle_url="$(jq -er '.browser_download_url | select(type == "string" and length > 0)' <<< "$bundle_asset")"
+          index_url="$(jq -er '.browser_download_url | select(type == "string" and length > 0)' <<< "$index_asset")"
+
+          echo "Selected Anddea channel: $PATCH_CHANNEL"
+          echo "Selected Anddea release: $tag"
           mkdir -p build/anddea
           bundle="build/anddea/rvx-patches.reseam"
           index="build/anddea/patches.json"
-          curl -fsSL "$(jq -r '.browser_download_url' <<< "$bundle_asset")" -o "$bundle"
-          curl -fsSL "$(jq -r '.browser_download_url' <<< "$index_asset")" -o "$index"
-          echo "$(jq -r '.digest | sub("^sha256:";"")' <<< "$bundle_asset")  $bundle" | sha256sum -c -
-          echo "$(jq -r '.digest | sub("^sha256:";"")' <<< "$index_asset")  $index" | sha256sum -c -
+          curl -fsSL "$bundle_url" -o "$bundle"
+          curl -fsSL "$index_url" -o "$index"
+          echo "$(jq -er '.digest | sub("^sha256:";"")' <<< "$bundle_asset")  $bundle" | sha256sum -c -
+          echo "$(jq -er '.digest | sub("^sha256:";"")' <<< "$index_asset")  $index" | sha256sum -c -
           trust="$(jq -er '.bundle.public_key' "$index")"
           unzip -p "$bundle" manifest.pubkey > build/anddea/manifest.pubkey
-          embedded="$(xxd -p -c 256 build/anddea/manifest.pubkey | tr -d '\n' | tr 'A-F' 'a-f')"
+          embedded="$(xxd -p -c 256 build/anddea/manifest.pubkey | tr -d '\\n' | tr 'A-F' 'a-f')"
           trust_normalized="$(printf '%s' "$trust" | tr 'A-F' 'a-f')"
           if [[ "$embedded" != "$trust_normalized" ]]; then
             echo "::error::Anddea bundle signer mismatch"
