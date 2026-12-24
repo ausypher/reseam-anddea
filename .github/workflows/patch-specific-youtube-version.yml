@@ -8,6 +8,12 @@ on:
         required: true
         type: string
         default: "21.39.525"
+      patch_channel:
+        description: Anddea patch channel
+        required: true
+        type: choice
+        options: [stable, dev]
+        default: stable
 
 permissions:
   contents: write
@@ -20,4 +26,5 @@ jobs:
       app: youtube
       preset: recommended
       version: ${{ inputs.version }}
+      patch_channel: ${{ inputs.patch_channel }}
     secrets: inherit
