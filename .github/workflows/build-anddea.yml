@@ -78,12 +78,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
-    strategy:
-      # Run selected apps one at a time; keep going after an app failure so the next app is attempted.
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        app: ${{ fromJson(needs.plan.outputs.apps) }}
+    # One runner handles both apps: shared CLI/bundle setup and one restored APK cache.
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -173,9 +168,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/apk
-          key: stock-apk-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('scripts/acquire_apk.py', 'config/patches.json') }}
+          key: stock-apk-${{ runner.os }}-${{ hashFiles('scripts/acquire_apk.py', 'config/patches.json') }}
           restore-keys: |
-            stock-apk-${{ runner.os }}-${{ matrix.app }}-
+            stock-apk-${{ runner.os }}-
 
       - name: Set up latest Reseam CLI
         uses: ./.github/actions/setup-reseam
@@ -194,11 +189,10 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 --decode > build/signing/reseam-signing.p12
           test -s build/signing/reseam-signing.p12
 
-      - name: Find newest APK that Reseam can actually patch
-        id: build
+      - name: Acquire and patch selected apps
         shell: bash
         env:
-          APP_ID: ${{ matrix.app }}
+          APP_SELECTION: ${{ needs.plan.outputs.apps }}
           BUNDLE: ${{ steps.anddea.outputs.bundle }}
           TRUST: ${{ steps.anddea.outputs.trust }}
           PRESET: ${{ needs.plan.outputs.preset }}
@@ -206,60 +200,67 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.RESEAM_SIGNING_KEYSTORE_PASSWORD }}
           VERSION_OVERRIDE: ${{ inputs.version || '' }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           export RESEAM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
-          output="dist/${APP_ID}-anddea.apk"
-          if [[ -n "$VERSION_OVERRIDE" ]]; then
-            python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" "$VERSION_OVERRIDE" | tee build-apk-selection.txt
-          else
-            python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee build-apk-selection.txt
-          fi
-          test -s "$output"
+          mkdir -p dist build
+          mapfile -t selected_apps < <(jq -r '.[]' <<< "$APP_SELECTION")
+          failures=0
 
-          # Verify the finished APK, not just the patcher's exit code.
-          # The output must be a valid, signed APK using this repository's
-          # configured PKCS#12 certificate and the expected stock package.
-          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          "$apksigner" verify --verbose --print-certs "$output" > build/apksigner-verification.txt
+          build_app() {
+            local APP_ID="$1"
+            local output="dist/${APP_ID}-anddea.apk"
+            local selection_log="build/${APP_ID}-apk-selection.txt"
+            local verify_log="build/${APP_ID}-apksigner-verification.txt"
+            local version abis anddea_version safe_version safe_anddea_version safe_abis app_name filename
+            echo "::group::Prepare and patch ${APP_ID}"
 
-          expected_cert="$(keytool -list -v -keystore build/signing/reseam-signing.p12 \
-            -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
-            | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')"
-          actual_cert="$(awk '/certificate SHA-256 digest:/{print $NF; exit}' \
-            build/apksigner-verification.txt | tr -d ':' | tr 'A-F' 'a-f')"
-          echo "CONFIGURED_KEYSTORE_CERT_SHA256=$expected_cert"
-          echo "OUTPUT_APK_CERT_SHA256=$actual_cert"
-          if [[ -z "$expected_cert" || -z "$actual_cert" || "$expected_cert" != "$actual_cert" ]]; then
-            echo "::error::Output APK certificate does not match the configured ReSeam keystore"
-            echo "Expected: ${expected_cert:-missing}"
-            echo "Actual:   ${actual_cert:-missing}"
-            exit 1
-          fi
-
-          case "$APP_ID" in
-            youtube)
-              expected_packages=("com.google.android.youtube" "anddea.youtube")
-              ;;
-            music)
-              expected_packages=("com.google.android.apps.youtube.music" "anddea.youtube.music")
-              ;;
-            *) echo "::error::Unknown app id: $APP_ID"; exit 1 ;;
-          esac
-          actual_package="$("$aapt" dump badging "$output" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)"
-          package_ok=false
-          for expected_package in "${expected_packages[@]}"; do
-            if [[ "$actual_package" == "$expected_package" ]]; then
-              package_ok=true
-              break
+            if [[ -n "$VERSION_OVERRIDE" && "$APP_ID" == "youtube" ]]; then
+              python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" "$VERSION_OVERRIDE" | tee "$selection_log"
+            else
+              python scripts/acquire_apk.py "$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output" | tee "$selection_log"
             fi
-          done
-          if [[ "$package_ok" != true ]]; then
-            echo "::error::APK package mismatch: expected one of [${expected_packages[*]}], got ${actual_package:-missing}"
-            exit 1
-          fi
+            local acquire_status=${PIPESTATUS[0]}
+            if [[ $acquire_status -ne 0 || ! -s "$output" ]]; then
+              echo "::error::Failed to acquire or patch ${APP_ID}"
+              echo "::endgroup::"
+              return 1
+            fi
 
-          python - "$output" <<'PY'
+            local apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+            local aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+            "$apksigner" verify --verbose --print-certs "$output" > "$verify_log" || {
+              echo "::error::APK signature verification failed for ${APP_ID}"
+              echo "::endgroup::"
+              return 1
+            }
+
+            local expected_cert actual_cert
+            expected_cert="$(keytool -list -v -keystore build/signing/reseam-signing.p12 -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')"
+            actual_cert="$(awk '/certificate SHA-256 digest:/{print $NF; exit}' "$verify_log" | tr -d ':' | tr 'A-F' 'a-f')"
+            if [[ -z "$expected_cert" || -z "$actual_cert" || "$expected_cert" != "$actual_cert" ]]; then
+              echo "::error::Output APK certificate mismatch for ${APP_ID}"
+              echo "::endgroup::"
+              return 1
+            fi
+
+            local -a expected_packages
+            case "$APP_ID" in
+              youtube) expected_packages=("com.google.android.youtube" "anddea.youtube") ;;
+              music) expected_packages=("com.google.android.apps.youtube.music" "anddea.youtube.music") ;;
+              *) echo "::error::Unknown app id: $APP_ID"; echo "::endgroup::"; return 1 ;;
+            esac
+            local actual_package package_ok=false expected_package
+            actual_package="$("$aapt" dump badging "$output" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)"
+            for expected_package in "${expected_packages[@]}"; do
+              if [[ "$actual_package" == "$expected_package" ]]; then package_ok=true; break; fi
+            done
+            if [[ "$package_ok" != true ]]; then
+              echo "::error::APK package mismatch for ${APP_ID}: ${actual_package:-missing}"
+              echo "::endgroup::"
+              return 1
+            fi
+
+            python - "$output" <<'PY'
           import sys, zipfile
           path = sys.argv[1]
           try:
@@ -272,64 +273,55 @@ jobs:
           except (OSError, zipfile.BadZipFile) as exc:
               raise SystemExit(f"Invalid output APK: {exc}")
           PY
-          echo "Verified output APK signature, certificate, package ($actual_package), and ZIP integrity."
 
-          version="$(sed -n 's/^SELECTED_VERSION=//p' build-apk-selection.txt | tail -1)"
-          abis="$(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)"
-          anddea_version="${ANDDEA_TAG#v}"
-          safe_version="$(printf '%s' "$version" | sed 's/[^A-Za-z0-9._+-]/-/g')"
-          safe_anddea_version="$(printf '%s' "$anddea_version" | sed 's/[^A-Za-z0-9._+-]/-/g')"
-          safe_abis="$(printf '%s' "$abis" | sed 's/,/+/g; s/[^A-Za-z0-9._+-]/-/g; s/ /-/g')"
-          case "$APP_ID" in
-            youtube) app_name=youtube ;;
-            music) app_name=youtube-music ;;
-            *) echo "::error::Unknown app id: $APP_ID"; exit 1 ;;
-          esac
-          filename="${app_name}-v${safe_version}-${safe_abis}-anddea-${safe_anddea_version}.apk"
-          mv "$output" "dist/$filename"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+            version="$(sed -n 's/^SELECTED_VERSION=//p' "$selection_log" | tail -1)"
+            abis="$(sed -n 's/^SELECTED_ABIS=//p' "$selection_log" | tail -1)"
+            anddea_version="${ANDDEA_TAG#v}"
+            safe_version="$(printf '%s' "$version" | sed 's/[^A-Za-z0-9._+-]/-/g')"
+            safe_anddea_version="$(printf '%s' "$anddea_version" | sed 's/[^A-Za-z0-9._+-]/-/g')"
+            safe_abis="$(printf '%s' "$abis" | sed 's/,/+/g; s/[^A-Za-z0-9._+-]/-/g; s/ /-/g')"
+            if [[ "$APP_ID" == "youtube" ]]; then app_name=youtube; else app_name=youtube-music; fi
+            filename="${app_name}-v${safe_version}-${safe_abis}-anddea-${safe_anddea_version}.apk"
+            mv "$output" "dist/$filename"
 
-      - name: Write build summary
-        shell: bash
-        env:
-          APP_ID: ${{ matrix.app }}
-          VERSION: ${{ steps.build.outputs.version }}
-          ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
-          OUTPUT_NAME: ${{ steps.build.outputs.filename }}
-        run: |
-          {
-            echo "## ${APP_ID} build"
-            echo "- Stock version: ${VERSION}"
-            echo "- Anddea bundle: ${ANDDEA_TAG}"
-            echo "- ABI(s): $(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)"
-            echo "- Reseam CLI: $("$RESEAM_BIN" --version)"
-            echo "- Output: dist/${OUTPUT_NAME}"
-          } >> "$GITHUB_STEP_SUMMARY"
+            jq -n \
+              --arg app "$APP_ID" \
+              --arg version "$version" \
+              --arg filename "$filename" \
+              --arg bundle_tag "$ANDDEA_TAG" \
+              --arg abis "$abis" \
+              --arg cli_version "$("$RESEAM_BIN" --version)" \
+              '{app:$app, version:$version, filename:$filename, bundle_tag:$bundle_tag, abis:$abis, cli_version:$cli_version}' \
+              > "dist/${APP_ID}-metadata.json"
 
-      - name: Write release metadata
-        shell: bash
-        env:
-          APP_ID: ${{ matrix.app }}
-          VERSION: ${{ steps.build.outputs.version }}
-          ANDDEA_TAG: ${{ steps.anddea.outputs.tag }}
-          OUTPUT_NAME: ${{ steps.build.outputs.filename }}
-        run: |
-          set -euo pipefail
-          jq -n \
-            --arg app "$APP_ID" \
-            --arg version "$VERSION" \
-            --arg filename "$OUTPUT_NAME" \
-            --arg bundle_tag "$ANDDEA_TAG" \
-            --arg abis "$(sed -n 's/^SELECTED_ABIS=//p' build-apk-selection.txt | tail -1)" \
-            --arg cli_version "$("$RESEAM_BIN" --version)" \
-            '{app:$app, version:$version, filename:$filename, bundle_tag:$bundle_tag, abis:$abis, cli_version:$cli_version}' \
-            > "dist/${APP_ID}-metadata.json"
+            {
+              echo "## ${APP_ID} build"
+              echo "- Stock version: ${version}"
+              echo "- Anddea bundle: ${ANDDEA_TAG}"
+              echo "- ABI(s): ${abis}"
+              echo "- Reseam CLI: $("$RESEAM_BIN" --version)"
+              echo "- Output: dist/${filename}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Verified and built ${APP_ID}: ${filename}"
+            echo "::endgroup::"
+            return 0
+          }
+
+          for app_id in "${selected_apps[@]}"; do
+            if ! build_app "$app_id"; then
+              failures=$((failures + 1))
+            fi
+          done
+
+          if (( failures > 0 )); then
+            echo "::error::${failures} selected app(s) failed."
+            exit 1
+          fi
 
       - name: Upload patched app and metadata
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.app }}-anddea-apk
+          name: anddea-patched-apks
           path: |
             dist/*.apk
             dist/*-metadata.json
