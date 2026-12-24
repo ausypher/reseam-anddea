@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: ""
+      patch_channel:
+        description: Anddea patch channel
+        required: false
+        type: string
+        default: stable
     secrets:
       RESEAM_SIGNING_KEYSTORE_BASE64:
         required: true
@@ -125,13 +130,30 @@ jobs:
       - name: Set up latest Reseam CLI
         uses: ./.github/actions/setup-reseam
 
-      - name: Download and verify latest Anddea Reseam bundle
+      - name: Download and verify selected Anddea Reseam bundle
         id: anddea
         shell: bash
+        env:
+          PATCH_CHANNEL: ${{ inputs.patch_channel || 'stable' }}
         run: |
           set -euo pipefail
-          # GH_TOKEN is provided by the job environment; use authenticated GitHub API access.
-          release="$(gh api repos/anddea/revanced-patches/releases/latest)"
+          # Select the latest stable release or the latest prerelease from Anddea.
+          case "$PATCH_CHANNEL" in
+            stable)
+              release="$(gh api repos/anddea/revanced-patches/releases --paginate --jq '[.[] | select(.draft == false and .prerelease == false)] | .[0]')"
+              ;;
+            dev)
+              release="$(gh api repos/anddea/revanced-patches/releases --paginate --jq '[.[] | select(.draft == false and .prerelease == true)] | .[0]')"
+              ;;
+            *)
+              echo "::error::Unknown Anddea patch channel: $PATCH_CHANNEL"
+              exit 1
+              ;;
+          esac
+          if [[ -z "$release" || "$release" == "null" ]]; then
+            echo "::error::No Anddea release found for channel: $PATCH_CHANNEL"
+            exit 1
+          fi
           tag="$(jq -er '.tag_name' <<< "$release")"
           bundle_asset="$(jq -cer '.assets[] | select(.name == "rvx-patches.reseam")' <<< "$release")"
           index_asset="$(jq -cer '.assets[] | select(.name == "patches.json")' <<< "$release")"
