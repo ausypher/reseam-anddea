@@ -614,16 +614,18 @@ def main() -> int:
     # local/persistent cache -> download if absent -> persist original -> patch.
     for version in versions:
         safe = re.sub(r"[^A-Za-z0-9._+-]", "-", str(version))
+        # Both the normal working filename and the persistent stock-cache
+        # filename may be present in the restored Actions cache. Treat either
+        # as trusted: it was validated before being cached, so do not invoke
+        # APKMirror, scraper dependencies, ZIP/manifest checks, signer checks,
+        # or package/version inspection for a cache hit.
         candidates = [
-            cache / f"{package}-{safe}-{cache_arch}.apkm",
             cache / f"{package}-{safe}-{cache_arch}.apk",
+            cache / f"{cache_asset_stem(package, str(version), cache_arch)}.apk",
         ]
         existing: list[Path] = []
-
-        # A file restored from our own Actions cache was already verified
-        # when first downloaded. Do not re-run ZIP, signer or package checks.
         for candidate in candidates:
-            if candidate.is_file() and candidate.stat().st_size > 4 and candidate.suffix.lower() == ".apk":
+            if candidate.is_file() and candidate.stat().st_size > 4:
                 print(f"Using runner cache: {candidate.name}", file=sys.stderr)
                 existing.append(candidate)
 
