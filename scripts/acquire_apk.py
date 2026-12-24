@@ -149,21 +149,10 @@ def cache_download(package: str, version: str, arch: str, cache_dir: Path) -> Pa
             candidate.unlink(missing_ok=True)
             checksum_file.unlink(missing_ok=True)
             continue
-        try:
-            with zipfile.ZipFile(candidate) as archive:
-                if archive.testzip() is not None:
-                    raise zipfile.BadZipFile("CRC check failed")
-                names = archive.namelist()
-                if ext == "apk" and "AndroidManifest.xml" not in names:
-                    raise zipfile.BadZipFile("not an APK")
-                if ext == "apkm" and not any(name.lower().endswith(".apk") for name in names):
-                    raise zipfile.BadZipFile("APKM has no APK splits")
-        except (zipfile.BadZipFile, OSError):
-            candidate.unlink(missing_ok=True)
-            checksum_file.unlink(missing_ok=True)
-            continue
-        # Persistent cache assets are checksum-protected when uploaded.
-        # Avoid repeating expensive APK signer and manifest identity checks.
+        # The persistent cache asset is SHA-256 protected. Treat a successful
+        # checksum match as a cache hit; do not inspect APK contents, signer,
+        # package identity, or version again. Those checks belong only to
+        # newly downloaded files before they enter this cache.
         print(f"Using persistent APK cache: {package} {version} ({arch})", file=sys.stderr)
         return candidate
     return None
