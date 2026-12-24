@@ -227,7 +227,72 @@ def uptodown_versions(url: str) -> list[str]:
         return []
 
 
+_SCRAPER_DEPS_READY = False
+_CF_SOLVER_READY = False
+
+
+def ensure_scraper_dependencies() -> None:
+    """Install scraper-only Python dependencies, but only after every cache misses."""
+    global _SCRAPER_DEPS_READY
+    if _SCRAPER_DEPS_READY:
+        return
+    requirements = ROOT / "requirements.txt"
+    if not requirements.is_file():
+        raise RuntimeError(f"Scraper requirements file not found: {requirements}")
+    print("APK cache miss: installing external-source scraper dependencies.", file=sys.stderr)
+    result = subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-r", str(requirements)],
+        text=True,
+        capture_output=True,
+    )
+    if result.stdout.strip():
+        print(result.stdout.rstrip(), file=sys.stderr)
+    if result.stderr.strip():
+        print(result.stderr.rstrip(), file=sys.stderr)
+    if result.returncode:
+        raise RuntimeError("Could not install APK scraper dependencies")
+    _SCRAPER_DEPS_READY = True
+
+
+def ensure_cloudflare_solver() -> None:
+    """Start the APKMirror challenge solver only when APKMirror is actually needed."""
+    global _CF_SOLVER_READY
+    if _CF_SOLVER_READY:
+        return
+    probe = ["curl", "-fsS", "http://localhost:8000/docs"]
+    if shutil.which("curl") and subprocess.run(probe, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        _CF_SOLVER_READY = True
+        return
+    if not shutil.which("docker"):
+        print("Docker is unavailable; APKMirror will be tried without the Cloudflare solver.", file=sys.stderr)
+        return
+
+    name = "apkmirror-cf-solver"
+    existing = subprocess.run(
+        ["docker", "start", name], text=True, capture_output=True
+    )
+    if existing.returncode:
+        started = subprocess.run(
+            ["docker", "run", "-d", "--name", name, "-p", "8000:8000",
+             "ghcr.io/sarperavci/cloudflarebypassforscraping:latest"],
+            text=True, capture_output=True,
+        )
+        if started.returncode:
+            print(f"Could not start APKMirror Cloudflare solver: {started.stderr[-800:]}", file=sys.stderr)
+            return
+
+    for _ in range(30):
+        if subprocess.run(probe, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            _CF_SOLVER_READY = True
+            print("APKMirror Cloudflare solver is ready (started on demand).", file=sys.stderr)
+            return
+        import time
+        time.sleep(2)
+    print("Cloudflare solver did not become ready; APKMirror will be attempted without it.", file=sys.stderr)
+
+
 def download_apkmirror(url: str, version: str, output: Path, arch: str) -> Path | None:
+    ensure_cloudflare_solver()
     result = run([sys.executable, str(ROOT / "apkmirror_bridge.py"), "download",
                   url, version, str(output), arch, "nodpi"])
     if result.returncode:
@@ -581,6 +646,9 @@ def main() -> int:
         # Only download this version when it is not present in either cache.
         if not existing:
             output = cache / f"{package}-{safe}-{cache_arch}.apk"
+            # Scraper dependencies are installed only after both runner-local
+            # and persistent stock-APK caches miss for this compatible version.
+            ensure_scraper_dependencies()
             # Preserve the existing source priority; newly added mirrors are
             # appended only as additional fallbacks. Persistent/local cache is
             # checked before this list is ever reached.
