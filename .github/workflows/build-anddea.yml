@@ -307,11 +307,34 @@ jobs:
             return 0
           }
 
+          # Preflight every selected app before starting any patch operation.
+          # This makes the YouTube and Music APK cache checks share one runner,
+          # one restored cache, one Python environment and one optional scraper setup.
           for app_id in "${selected_apps[@]}"; do
-            if ! build_app "$app_id"; then
+            prepare_log="build/${app_id}-apk-preflight.txt"
+            echo "::group::Find and cache stock APK for ${app_id}"
+            if [[ -n "$VERSION_OVERRIDE" && "$app_id" == "youtube" ]]; then
+              python scripts/acquire_apk.py "$app_id" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "dist/${app_id}-anddea.apk" "$VERSION_OVERRIDE" --prepare-only | tee "$prepare_log"
+            else
+              python scripts/acquire_apk.py "$app_id" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "dist/${app_id}-anddea.apk" --prepare-only | tee "$prepare_log"
+            fi
+            prepare_status=${PIPESTATUS[0]}
+            if [[ $prepare_status -ne 0 ]]; then
+              echo "::error::Could not prepare stock APK for ${app_id}"
               failures=$((failures + 1))
             fi
+            echo "::endgroup::"
           done
+
+          if (( failures == 0 )); then
+            for app_id in "${selected_apps[@]}"; do
+              if ! build_app "$app_id"; then
+                failures=$((failures + 1))
+              fi
+            done
+          else
+            echo "::error::At least one stock APK could not be prepared; skipping patching."
+          fi
 
           if (( failures > 0 )); then
             echo "::error::${failures} selected app(s) failed."
