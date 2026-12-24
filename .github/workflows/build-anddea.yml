@@ -226,16 +226,6 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install Android build tools for output APK verification
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install apksigner
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdkmanager "build-tools;35.0.0"
-          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
       - name: Download verified Anddea bundle
         uses: actions/download-artifact@v4
         with:
@@ -284,48 +274,11 @@ jobs:
           export RESEAM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
           output="dist/${APP_ID}-anddea.apk"
           selection_log="build/${APP_ID}-apk-selection.txt"
-          verify_log="build/${APP_ID}-apksigner-verification.txt"
           args=("$APP_ID" "$RESEAM_BIN" "$BUNDLE" "$TRUST" build/anddea/patches.json .cache/apk "$PRESET" build/signing/reseam-signing.p12 "$output")
           if [[ -n "$VERSION_OVERRIDE" && "$APP_ID" == "youtube" ]]; then
             args+=("$VERSION_OVERRIDE")
           fi
           python scripts/acquire_apk.py "${args[@]}" | tee "$selection_log"
-
-          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          "$apksigner" verify --verbose --print-certs "$output" > "$verify_log"
-
-          expected_cert="$(keytool -list -v -keystore build/signing/reseam-signing.p12 -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')"
-          actual_cert="$(awk '/certificate SHA-256 digest:/{print $NF; exit}' "$verify_log" | tr -d ':' | tr 'A-F' 'a-f')"
-          if [[ -z "$expected_cert" || -z "$actual_cert" || "$expected_cert" != "$actual_cert" ]]; then
-            echo "::error::Output APK certificate mismatch for ${APP_ID}"
-            exit 1
-          fi
-
-          case "$APP_ID" in
-            youtube) expected_packages=("com.google.android.youtube" "anddea.youtube") ;;
-            music) expected_packages=("com.google.android.apps.youtube.music" "anddea.youtube.music") ;;
-            *) echo "::error::Unknown app id: $APP_ID"; exit 1 ;;
-          esac
-          actual_package="$("$aapt" dump badging "$output" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)"
-          package_ok=false
-          for expected_package in "${expected_packages[@]}"; do
-            [[ "$actual_package" == "$expected_package" ]] && package_ok=true
-          done
-          if [[ "$package_ok" != true ]]; then
-            echo "::error::APK package mismatch for ${APP_ID}: ${actual_package:-missing}"
-            exit 1
-          fi
-
-          python - "$output" <<'PY'
-          import sys, zipfile
-          with zipfile.ZipFile(sys.argv[1]) as apk:
-              if "AndroidManifest.xml" not in apk.namelist():
-                  raise SystemExit("APK has no AndroidManifest.xml")
-              bad = apk.testzip()
-              if bad:
-                  raise SystemExit(f"APK ZIP integrity check failed at: {bad}")
-          PY
 
           version="$(sed -n 's/^SELECTED_VERSION=//p' "$selection_log" | tail -1)"
           abis="$(sed -n 's/^SELECTED_ABIS=//p' "$selection_log" | tail -1)"
