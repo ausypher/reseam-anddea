@@ -198,8 +198,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
     strategy:
-      # Separate isolated patch jobs, deliberately serialized for safety.
-      fail-fast: false
+      # A single failure cancels the remaining matrix job; never publish a partial release.
+      fail-fast: true
       max-parallel: 1
       matrix:
         app: ${{ fromJson(needs.plan.outputs.apps) }}
