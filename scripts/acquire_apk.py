@@ -538,11 +538,17 @@ def download_github_release(url: str, package: str, version: str, output: Path, 
 
 
 def main() -> int:
-    if len(sys.argv) not in (10, 11):
-        print("usage: acquire_apk.py <youtube|music> <reseam> <bundle> <trust-key> <patch-index> <cache-dir> <preset> <keystore> <output> [exact-version]", file=sys.stderr)
+    if len(sys.argv) < 10 or len(sys.argv) > 12:
+        print("usage: acquire_apk.py <youtube|music> <reseam> <bundle> <trust-key> <patch-index> <cache-dir> <preset> <keystore> <output> [exact-version] [--prepare-only]", file=sys.stderr)
         return 2
     app_id, reseam, bundle, trust_key, patch_index, cache_dir, preset, keystore, final_output = sys.argv[1:10]
-    exact_version = sys.argv[10].strip() if len(sys.argv) == 11 else ""
+    extra_args = sys.argv[10:]
+    prepare_only = "--prepare-only" in extra_args
+    extra_args = [arg for arg in extra_args if arg != "--prepare-only"]
+    if len(extra_args) > 1:
+        print("Only one exact version may be specified", file=sys.stderr)
+        return 2
+    exact_version = extra_args[0].strip() if extra_args else ""
     if exact_version and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", exact_version):
         raise SystemExit(f"Invalid exact app version: {exact_version!r}")
     if app_id not in APPS or preset not in {"recommended", "all", "none"}:
@@ -696,6 +702,18 @@ def main() -> int:
             continue
 
         existing.sort(key=lambda candidate: (candidate.suffix.lower() != ".apk", candidate.name))
+        if prepare_only:
+            apk = next((candidate for candidate in existing if candidate.suffix.lower() == ".apk"), None)
+            if apk is None:
+                print(f"No single-file APK available for {package} {version}", file=sys.stderr)
+                continue
+            print(f"SELECTED_APK={apk}")
+            print(f"SELECTED_VERSION={version}")
+            print(f"SELECTED_PACKAGE={package}")
+            print("SELECTED_ABIS=" + (",".join(abis) if abis else "all (unfiltered)"))
+            print("APK_PREPARED_ONLY=true")
+            return 0
+
         patched_this_version = False
         for apk in existing:
             if apk.suffix.lower() != ".apk":
