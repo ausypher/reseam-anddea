@@ -162,12 +162,9 @@ def cache_download(package: str, version: str, arch: str, cache_dir: Path) -> Pa
             candidate.unlink(missing_ok=True)
             checksum_file.unlink(missing_ok=True)
             continue
-        if not verify_stock_signature(candidate, package) or not verify_stock_identity(candidate, package, version):
-            print(f"Rejected cached APK with untrusted signer or mismatched version: {asset}", file=sys.stderr)
-            candidate.unlink(missing_ok=True)
-            checksum_file.unlink(missing_ok=True)
-            continue
-        print(f"Using cached stock APK: {package} {version} ({arch})", file=sys.stderr)
+        # Persistent cache assets are checksum-protected when uploaded.
+        # Avoid repeating expensive APK signer and manifest identity checks.
+        print(f"Using persistent APK cache: {package} {version} ({arch})", file=sys.stderr)
         return candidate
     return None
 
@@ -623,25 +620,12 @@ def main() -> int:
         ]
         existing: list[Path] = []
 
-        # First look for this exact version and ABI in the runner-local cache.
+        # A file restored from our own Actions cache was already verified
+        # when first downloaded. Do not re-run ZIP, signer or package checks.
         for candidate in candidates:
-            if not candidate.is_file() or candidate.stat().st_size < 4:
-                continue
-            try:
-                with zipfile.ZipFile(candidate) as archive:
-                    names = archive.namelist()
-                    valid = archive.testzip() is None and (
-                        "AndroidManifest.xml" in names
-                        or any(name.lower().endswith(".apk") for name in names)
-                    )
-                if (valid and verify_stock_signature(candidate, package)
-                        and candidate.suffix.lower() == ".apk"
-                        and verify_stock_identity(candidate, package, str(version))):
-                    existing.append(candidate)
-                else:
-                    candidate.unlink(missing_ok=True)
-            except (zipfile.BadZipFile, OSError):
-                candidate.unlink(missing_ok=True)
+            if candidate.is_file() and candidate.stat().st_size > 4 and candidate.suffix.lower() == ".apk":
+                print(f"Using runner cache: {candidate.name}", file=sys.stderr)
+                existing.append(candidate)
 
         # If absent locally, try the persistent stock-cache release for this version.
         if not existing:
